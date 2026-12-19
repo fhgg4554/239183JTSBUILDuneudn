@@ -4,7 +4,7 @@
 
 本仓库同时是**云托管部署源**（`web/`）与**GitHub Actions 版 Worker**（`.github/workflows/worker.yml`）的载体：**不需要常开的电脑，也不需要 SSH**。
 
-> **当前版本 v1.1.2（Worker 1.1.2）**：白绿简洁官网 + 介绍首页（`landing`）、**3～10 位数字联机大厅房间号（网易分配，长度不固定，常见 5～6 位且每次建房可能变化）**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP 或用私有 `data/smtp.json` 接入）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流；v1.1.1 新增**全站浅色 / 深色主题切换**、**统一主入口导航与账户菜单**、修复页脚 Logo 变形、官网域名统一为 `https://build.bilibil.eu.cc/`；v1.1.2 将联机大厅房间号校验放宽为 **`@` + 3～10 位数字**（网页 `validate_target` 与导入器 `parseTarget`/`LobbyEnter` 同步），版本号统一 `web V1.1.2`。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
+> **当前版本 v1.1.3（Worker 1.1.2）**：白绿简洁官网 + 介绍首页（`landing`）、**3～10 位数字联机大厅房间号（网易分配，长度不固定，常见 5～6 位且每次建房可能变化）**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP 或用私有 `data/smtp.json` 接入）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流；v1.1.1 新增**全站浅色 / 深色主题切换**、**统一主入口导航与账户菜单**、修复页脚 Logo 变形、官网域名统一为 `https://build.bilibil.eu.cc/`；v1.1.2 将联机大厅房间号校验放宽为 **`@` + 3～10 位数字**（网页 `validate_target` 与导入器 `parseTarget`/`LobbyEnter` 同步）；v1.1.3 修复官网首页建筑预览演示区空白（`landing.php` 补上 `JTS_PAGE_PREVIEW` 以加载 `assets/preview.js`）、增加骨架屏与加载失败重试兜底，并让 `preview.js` 兼容 proloader 的 `blocks_payload` 预览数据格式，版本号统一 `web V1.1.3`。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
 
 ## 组件
 

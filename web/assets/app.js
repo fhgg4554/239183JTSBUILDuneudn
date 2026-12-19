@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JTS Build Web · 交互脚本 app.js（v1.1.1）
+   JTS Build Web · 交互脚本 app.js（v1.1.3）
    无第三方依赖；所有增强都在服务端渲染可用之后叠加，不阻塞关键操作。
    ========================================================================== */
 (function () {
@@ -355,6 +355,25 @@
     if (e.key === 'Escape' || e.key === 'Esc') {
       $all('details.mobile-menu[open], details.account-menu[open]').forEach(function (d) { d.removeAttribute('open'); });
     }
+  });
+
+  /* ---------- 建筑预览兜底：preview.js 未加载/执行失败时给出提示与重试，避免出现空白区域 ---------- */
+  function previewFallback() {
+    var mounts = $all('[data-preview]');
+    if (!mounts.length) { return; }
+    mounts.forEach(function (m) {
+      if (m.getAttribute('data-pv-ready') === '1') { return; }
+      m.innerHTML = '<div class="preview-skeleton"><div class="pv-err"><b>建筑预览加载失败</b><span>预览组件未能加载（可能是网络波动或浏览器缓存了旧文件）。<br><button type="button" class="pv-retry" data-pv-retry>重新加载页面</button></span></div></div>';
+    });
+  }
+  if (doc.readyState === 'complete') {
+    setTimeout(previewFallback, 1200);
+  } else {
+    window.addEventListener('load', function () { setTimeout(previewFallback, 1200); });
+  }
+  doc.addEventListener('click', function (e) {
+    var t = e.target;
+    if (t && t.closest && t.closest('[data-pv-retry]')) { location.reload(); }
   });
 
   /* ---------- 管理后台侧边栏（小屏抽屉） ---------- */

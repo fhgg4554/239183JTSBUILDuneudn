@@ -7,6 +7,9 @@ if (!defined('JTS_ROOT')) {
     http_response_code(403);
     exit;
 }
+// 官网首页内嵌了 Hero 小画布与 #preview 演示预览，必须让 layout_footer 加载 assets/preview.js
+// （此前遗漏该标志导致演示预览区域空白）
+define('JTS_PAGE_PREVIEW', true);
 $site = setting('site_name', 'JTS Build');
 $p = price_config();
 $base = base_path();
@@ -327,7 +330,9 @@ layout_header($pageTitle, 'landing', array('landing' => true));
     <p>下面是用平台同一套预览引擎渲染的演示建筑：切换「平面 / 2.5D」、旋转朝向、拖动高度层，感受一下。</p>
   </div>
   <div class="preview-showcase">
-    <div class="preview-mount preview-mount-demo" data-preview data-json="#jts-demo-preview" data-height="440" data-demo="1" data-reveal></div>
+    <div class="preview-mount preview-mount-demo" data-preview data-json="#jts-demo-preview" data-height="440" data-demo="1" data-reveal>
+      <div class="preview-skeleton"><span class="sk-shimmer" aria-hidden="true"></span><span class="sk-text">正在加载建筑预览演示…</span></div>
+    </div>
     <aside class="preview-points" data-reveal style="--d:120ms">
       <h3>预览里能看到什么？</h3>
       <ul class="check-list">

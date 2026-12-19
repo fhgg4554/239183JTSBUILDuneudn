@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JTS Build Web · 建筑预览渲染器 preview.js（v1.1.0）
+   JTS Build Web · 建筑预览渲染器 preview.js（v1.1.3）
    - 顶视平面图（按列最高非空气方块着色）+ 2.5D 等距柱状立体图
    - 支持朝向旋转 90°、高度层滑块、悬停查看方块（平面模式）、配色图例与统计
    - 数据来源：data-src（preview.php?id=任务ID，JSON）或 data-json（页面内 JSON <script>）
@@ -52,9 +52,79 @@
     return isDarkTheme() ? mixDark(hex, 0.62) : mixWhite(hex, 0.84);
   }
 
-  /* ---------- 数据校验 ---------- */
+  /* ---------- 数据校验 / 格式适配 ---------- */
+  /**
+   * 兼容 proloader（github.com/adfawrgvaegw/proloader）Web 3D 预览的 blocks_payload 数据：
+   *   {size:[sx,sy,sz], block_count, palette:[{color:[r,g,b(,a)], name}], blocks:[[x,y,z,palIdx],...]}
+   * 转换为平台统一网格格式 {w,l,h,s,y0,y1,p,c,y,t}（y 轴向上，c 存调色板 1 起始下标，y 存列高）。
+   * 原数据坐标可为任意整数（含负偏移），这里按实际方块包围盒归一化。
+   */
+  function fromBlocksPayload(raw) {
+    var pal = raw.palette;
+    var blocks = raw.blocks;
+    if (!blocks || !blocks.length || !pal || !pal.length) { return null; }
+    var i, b, x, y, z;
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (i = 0; i < blocks.length; i++) {
+      b = blocks[i];
+      if (!b || b.length < 4) { continue; }
+      x = parseInt(b[0], 10); y = parseInt(b[1], 10); z = parseInt(b[2], 10);
+      if (isNaN(x) || isNaN(y) || isNaN(z)) { continue; }
+      if (x < minX) { minX = x; }
+      if (x > maxX) { maxX = x; }
+      if (y < minY) { minY = y; }
+      if (y > maxY) { maxY = y; }
+      if (z < minZ) { minZ = z; }
+      if (z > maxZ) { maxZ = z; }
+    }
+    if (!isFinite(minX) || !isFinite(minY) || !isFinite(minZ)) { return null; }
+    var w = maxX - minX + 1;
+    var l = maxZ - minZ + 1;
+    if (w < 1 || l < 1 || w * l > 262144) { return null; } // 512×512 上限，防止异常/超大坐标拖垮页面
+    var h = Math.max(1, maxY - minY + 1);
+    // 调色板：[r,g,b(,a)]（0-255）→ #rrggbb；也兼容已是 #hex / rgb() 字符串
+    var p = [];
+    for (i = 0; i < pal.length; i++) {
+      var pe = pal[i] || {};
+      var col = pe.color;
+      var hex = '#8d9aa5';
+      if (typeof col === 'string' && col) {
+        hex = col.charAt(0) === '#' ? col : (/^rgba?\(/i.test(col) ? col : '#' + col);
+      } else if (col && col.length >= 3) {
+        var rr = Math.max(0, Math.min(255, parseInt(col[0], 10) || 0));
+        var gg = Math.max(0, Math.min(255, parseInt(col[1], 10) || 0));
+        var bb = Math.max(0, Math.min(255, parseInt(col[2], 10) || 0));
+        hex = '#' + ('0' + rr.toString(16)).slice(-2) + ('0' + gg.toString(16)).slice(-2) + ('0' + bb.toString(16)).slice(-2);
+      }
+      p.push({ n: String(pe.name || pe.n || ('方块 ' + (i + 1))), c: hex });
+    }
+    var n = w * l;
+    var cells = new Array(n);
+    var heights = new Array(n);
+    for (i = 0; i < n; i++) { cells[i] = 0; heights[i] = 0; }
+    for (i = 0; i < blocks.length; i++) {
+      b = blocks[i];
+      if (!b || b.length < 4) { continue; }
+      var bx = parseInt(b[0], 10) - minX;
+      var by = parseInt(b[1], 10) - minY + 1;
+      var bz = parseInt(b[2], 10) - minZ;
+      var pi = parseInt(b[3], 10);
+      if (isNaN(bx) || isNaN(by) || isNaN(bz) || bx < 0 || bz < 0 || bx >= w || bz >= l) { continue; }
+      if (isNaN(pi) || pi < 0 || pi >= p.length) { continue; }
+      var k = bz * w + bx;
+      // 同一列可能有多层方块：c/y 只记录「柱」，保留最高层方块的种类与高度
+      if (by >= heights[k]) { heights[k] = by; cells[k] = pi + 1; }
+    }
+    return { w: w, l: l, h: h, s: 1, p: p, c: cells, y: heights, t: null };
+  }
+
   function normalize(raw) {
     if (!raw || typeof raw !== 'object') { return null; }
+    if (!raw.w && raw.blocks && raw.palette) {
+      var conv = fromBlocksPayload(raw);
+      if (!conv) { return null; }
+      raw = conv;
+    }
     var w = parseInt(raw.w, 10) || 0;
     var l = parseInt(raw.l, 10) || 0;
     var n = w * l;
