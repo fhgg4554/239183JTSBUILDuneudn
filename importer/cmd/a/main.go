@@ -5,7 +5,8 @@
 //	a                     交互引导：登录 -> 选服务器 -> 输服号 ->（有密码才输）-> 进服
 //	a -c 10000000         直接指定服号，其余照常引导
 //
-// 进服后先等 10 秒再执行 gamerule 与 gamemode，之后进入命令行（不再做 OP 检测）：
+// 进服后先等 10 秒，发欢迎语，再用 give @s apple 检测管理员权限（未授权每 60 秒重试），
+// 拿到权限后执行 gamerule 与 gamemode，随后进入命令行或直接导入：
 //
 //	load <文件> set <x> <y> <z>    导入（自动识别 bdx/schematic/mcstructure/mcworld/litematic/nbt）
 //	status                          当前状态
@@ -280,7 +281,9 @@ type App struct {
 	lastPos    [3]float64
 	hasPos     bool
 	// quitting 正在退出
-	quitting     atomic.Bool
+	quitting atomic.Bool
+	// welcomeSent 进服欢迎语已发过（同一进程只发一次，重试/重连不重复刷屏）
+	welcomeSent  bool
 	fullPackets  bool
 	fullRisky    bool
 	relogin      bool
@@ -641,7 +644,7 @@ func (a *App) promptServerPasswordAgain(attempt int) bool {
 
 // ---- 进服 ----
 
-// join 换链 -> 连服 -> 等 10 秒 -> gamerule + gamemode
+// join 换链 -> 连服 -> 等 10 秒 -> 欢迎语 -> give 权限检测 -> gamerule + gamemode
 func (a *App) join() error {
 	var conn *dial.Conn
 	var err error
@@ -688,15 +691,28 @@ func (a *App) join() error {
 	// 设置聊天身份（对话入口要用）
 	a.conn.SetChatIdentity(a.displayName, "")
 
-	// (2) 先等命令通道打通，否则下面几条命令会被服务端丢掉
+	// (2) 欢迎语：进入游戏后首先发一次（同一条进程只发一次，重试/重连不重复刷屏）
+	if err := a.sendWelcomeOnce(); err != nil {
+		return err
+	}
+
+	// (3) 先等命令通道打通，否则下面几条命令会被服务端丢掉
 	a.waitChannelReady()
 
-	// (3) 进服后立刻确认连接还活着：实测会出现「刚打印已进服，其实已经断了」。
+	// (4) 进服后立刻确认连接还活着：实测会出现「刚打印已进服，其实已经断了」。
 	if a.conn == nil || a.conn.Dead() {
 		return fmt.Errorf("进服后连接已断（服务端拒绝或网络中断），请重试")
 	}
 
-	// (4) 初始化命令（保留 gamerule + gamemode；不做 OP 检测，进入后直接可用）
+	// (5) 管理员权限检测：执行 give @s apple 探测；未授权则发提示并每 60 秒重试，
+	//     拿到权限后发「已获取管理员权限 正在导入中...」再往下走。
+	//     放在初始化命令之前：gamerule / gamemode 本身也需要管理员权限，
+	//     没权限时先跑它们只会白失败一遍。
+	if err := a.waitAdminPermission(); err != nil {
+		return err
+	}
+
+	// (6) 初始化命令（保留 gamerule + gamemode）
 	fmt.Println("  执行初始化命令...")
 	// 交互命令（/list、/testforblock...）要拿到文本回执，必须 feedback=true；
 	// 导入时会临时关掉（见 importVolume 开头），导完再打开。

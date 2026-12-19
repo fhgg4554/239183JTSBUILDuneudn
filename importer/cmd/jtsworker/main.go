@@ -44,7 +44,7 @@ import (
 )
 
 // Worker 版本
-const workerVersion = "1.1.2"
+const workerVersion = "1.1.3"
 
 // apiResp 轮询接口的返回
 type apiResp struct {
