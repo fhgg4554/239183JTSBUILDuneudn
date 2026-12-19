@@ -9,7 +9,7 @@ if (!defined('JTS_ROOT')) {
 }
 require_once __DIR__ . '/store.php';
 
-define('JTS_WEB_VERSION', '1.1.6');
+define('JTS_WEB_VERSION', '1.1.7');
 /** 官网规范域名（不含末尾斜杠）；可在后台「站点信息」修改，用于 canonical / OG / sitemap 等对外地址 */
 define('JTS_DEFAULT_SITE_URL', 'https://build.bilibil.eu.cc');
 
@@ -1588,6 +1588,9 @@ function bot_state($bot)
     if ((int)$bot['current_task'] > 0) {
         return 'busy';
     }
+    if (bot_verify_blocked($bot)) {
+        return 'verify';
+    }
     return worker_online() ? 'idle' : 'offline';
 }
 
@@ -1598,8 +1601,56 @@ function bot_state_meta($state, $forFront = false)
         'busy' => array('任务中', 'amber'),
         'offline' => $forFront ? array('排队等待', 'gray') : array('执行器离线', 'gray'),
         'disabled' => array('已停用', 'red'),
+        // 账号可用性检查未通过（需安全验证 / 检查中 / 检查失败）：前台统一显示「维护中」，不暴露细节
+        'verify' => $forFront ? array('维护中', 'gray') : array('需安全验证', 'red'),
     );
     return isset($map[$state]) ? $map[$state] : array($state, 'gray');
+}
+
+/** 机器人账号可用性检查状态（v1.1.7）：'' 未检查 / pending 待检查 / checking 检查中 / ok 通过 / need_verify 需安全验证 / error 检查失败 */
+function bot_verify_state($bot)
+{
+    $s = is_array($bot) && isset($bot['verify_state']) ? (string)$bot['verify_state'] : '';
+    return in_array($s, array('pending', 'checking', 'ok', 'need_verify', 'error'), true) ? $s : '';
+}
+
+function bot_verify_meta($state)
+{
+    $map = array(
+        '' => array('未检查', 'gray'),
+        'pending' => array('等待检查', 'amber'),
+        'checking' => array('检查中', 'amber'),
+        'ok' => array('检查通过', 'green'),
+        'need_verify' => array('需安全验证', 'red'),
+        'error' => array('检查失败', 'red'),
+    );
+    return isset($map[$state]) ? $map[$state] : array($state, 'gray');
+}
+
+/** 机器人当前是否因账号检查未通过而不可用（需安全验证 / 待检查 / 检查中） */
+function bot_verify_blocked($bot)
+{
+    if (!is_array($bot)) {
+        return false;
+    }
+    $s = bot_verify_state($bot);
+    return $s === 'need_verify' || $s === 'pending' || $s === 'checking';
+}
+
+/** 需要管理员处理的机器人数量（需安全验证 / 待检查 / 检查中 / 检查失败），用于导航徽标提醒 */
+function bots_needing_verify_count()
+{
+    $n = 0;
+    foreach (bots_all() as $b) {
+        if (isset($b['status']) && $b['status'] === 'disabled') {
+            continue;
+        }
+        $s = bot_verify_state($b);
+        if ($s === 'need_verify' || $s === 'pending' || $s === 'checking' || $s === 'error') {
+            $n++;
+        }
+    }
+    return $n;
 }
 
 function bot_method_label($m)

@@ -23,6 +23,7 @@ function admin_handle_action()
         'admin_user_save'         => 'act_admin_user_save',
         'admin_user_reset'        => 'act_admin_user_reset',
         'admin_bot_save'          => 'act_admin_bot_save',
+        'admin_bot_check'         => 'act_admin_bot_check',
         'admin_bot_delete'        => 'act_admin_bot_delete',
         'admin_bot_toggle'        => 'act_admin_bot_toggle',
         'admin_codes_gen'         => 'act_admin_codes_gen',
@@ -352,7 +353,8 @@ function act_admin_bot_save()
     }
 
     $saved = false;
-    store_update('bots', array(), function ($bots) use ($id, $name, $method, $remark, $uid, $token, $account, $password, $cookie, &$saved) {
+    $savedId = 0;
+    store_update('bots', array(), function ($bots) use ($id, $name, $method, $remark, $uid, $token, $account, $password, $cookie, &$saved, &$savedId) {
         if ($id > 0) {
             $i = row_index($bots, $id);
             if ($i < 0) {
@@ -366,12 +368,19 @@ function act_admin_bot_save()
             $bots[$i]['account'] = $account;
             $bots[$i]['password'] = $password;
             $bots[$i]['cookie'] = $cookie;
+            // v1.1.7：每次保存都重新做一次账号可用性检查（新建后自动检验能否正常用）
+            $bots[$i]['verify_state'] = 'pending';
+            $bots[$i]['verify_msg'] = '';
+            $bots[$i]['verify_req_at'] = time();
+            $bots[$i]['verify_worker'] = '';
             $bots[$i]['updated_at'] = time();
             $saved = true;
+            $savedId = $id;
             return $bots;
         }
+        $newId = next_id($bots);
         $bots[] = array(
-            'id' => next_id($bots),
+            'id' => $newId,
             'name' => $name,
             'method' => $method,
             'remark' => $remark,
@@ -383,13 +392,75 @@ function act_admin_bot_save()
             'status' => 'enabled',
             'current_task' => 0,
             'last_used' => 0,
+            // v1.1.7：新建后立即进入待检查，由 Worker 自动实际登录一次检验账号可用性
+            'verify_state' => 'pending',
+            'verify_msg' => '',
+            'verify_req_at' => time(),
+            'verify_at' => 0,
+            'verify_worker' => '',
             'created_at' => time(),
             'updated_at' => time(),
         );
         $saved = true;
+        $savedId = $newId;
         return $bots;
     });
-    flash($saved ? 'ok' : 'err', $saved ? ('机器人「' . $name . '」已保存' . $autoNote) : '保存失败：机器人不存在');
+    if (!$saved) {
+        flash('err', '保存失败：机器人不存在');
+        redirect_to($back);
+    }
+    // 自动触发一次检查：开启 GitHub Actions 自动唤醒时立即叫醒云端 Worker；
+    // 本地/常驻 Worker 会在下一轮 poll 自动领取 pending 检查
+    $woke = $savedId > 0 ? gh_dispatch('检查机器人 #' . $savedId . '「' . $name . '」账号可用性') : false;
+    $checkNote = $woke
+        ? '；正在自动检查账号可用性（结果会显示在机器人卡片上）'
+        : '；已提交账号可用性检查，执行器（Worker）领取后自动检查（也可在卡片右侧点「检查」）';
+    flash('ok', '机器人「' . $name . '」已保存' . $autoNote . $checkNote);
+    redirect_to($back);
+}
+
+/** v1.1.7：后台「检查」按钮 —— 让 Worker 用该账号实际登录一次，等同于在导入器里按回车继续 */
+function act_admin_bot_check()
+{
+    $back = admin_url('admin_bots');
+    admin_guard($back);
+    $id = (int)post_val('id');
+    $b = find_bot($id);
+    if (!$b) {
+        flash('err', '机器人不存在');
+        redirect_to($back);
+    }
+    if (isset($b['status']) && $b['status'] === 'disabled') {
+        flash('err', '机器人已停用，请先启用后再检查');
+        redirect_to($back);
+    }
+    if ((int)$b['current_task'] > 0) {
+        flash('err', '机器人正在执行任务，请等任务结束后再检查');
+        redirect_to($back);
+    }
+    $ok = false;
+    store_update('bots', array(), function ($bots) use ($id, &$ok) {
+        $i = row_index($bots, $id);
+        if ($i < 0) {
+            return $bots;
+        }
+        $bots[$i]['verify_state'] = 'pending';
+        $bots[$i]['verify_msg'] = '';
+        $bots[$i]['verify_req_at'] = time();
+        $bots[$i]['verify_worker'] = '';
+        $ok = true;
+        return $bots;
+    });
+    if (!$ok) {
+        flash('err', '机器人不存在');
+        redirect_to($back);
+    }
+    $woke = gh_dispatch('后台点击检查机器人 #' . $id . '「' . $b['name'] . '」');
+    if ($woke) {
+        flash('ok', '已提交检查：正在用该账号实际登录一次，结果会自动更新在本页，请稍候刷新查看。');
+    } else {
+        flash('warn', '已提交检查：等待执行器（Worker）领取后自动用该账号登录一次，结果会自动更新在本页。若长时间没有变化，请确认 Worker 在线后再点「检查」。');
+    }
     redirect_to($back);
 }
 

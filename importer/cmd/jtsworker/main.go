@@ -44,7 +44,7 @@ import (
 )
 
 // Worker 版本
-const workerVersion = "1.1.4"
+const workerVersion = "1.1.5"
 
 // apiResp 轮询接口的返回
 type apiResp struct {
@@ -52,6 +52,19 @@ type apiResp struct {
 	Error  string       `json:"error"`
 	Parse  []parseTask  `json:"parse"`
 	Import []importTask `json:"import"`
+	Checks []checkTask  `json:"checks"`
+}
+
+// checkTask 账号可用性检查（管理后台新建机器人 / 点击「检查」后由平台派发）
+type checkTask struct {
+	BotID    int    `json:"bot_id"`
+	Name     string `json:"name"`
+	Method   string `json:"method"`
+	UID      string `json:"uid"`
+	Token    string `json:"token"`
+	Account  string `json:"account"`
+	Password string `json:"password"`
+	Cookie   string `json:"cookie"`
 }
 
 type parseTask struct {
@@ -410,6 +423,10 @@ func (w *worker) tick() (int, error) {
 		n++
 		w.handleImport(it)
 	}
+	for _, ck := range resp.Checks {
+		n++
+		w.handleCheck(ck)
+	}
 	return n, nil
 }
 
@@ -551,15 +568,42 @@ func (w *worker) runCount(file string) countResult {
 // 日志里出现这些表示导入成功
 var successMarkers = []string{"导入完成", "load1 完成", "整份导入完成"}
 
+// 非交互信号（与 jtsbuild 的 ActionMarker 一致）：导入器遇到「需要你操作」时
+// 不阻塞等回车，而是打印一行 @@JTS_ACTION@@ {JSON} 并以专用退出码退出
+const actionMarker = "@@JTS_ACTION@@"
+
+type actionSignal struct {
+	Kind    string `json:"kind"`    // verify | action
+	Title   string `json:"title"`   // 提示标题
+	Message string `json:"message"` // 说明 / 原因
+}
+
+// parseActionSignal 从导入器输出里找非交互信号
+func parseActionSignal(logText string) (*actionSignal, bool) {
+	i := strings.LastIndex(logText, actionMarker)
+	if i < 0 {
+		return nil, false
+	}
+	rest := strings.TrimSpace(logText[i+len(actionMarker):])
+	if j := strings.IndexByte(rest, '\n'); j >= 0 {
+		rest = rest[:j]
+	}
+	var sig actionSignal
+	if json.Unmarshal([]byte(strings.TrimSpace(rest)), &sig) != nil || sig.Kind == "" {
+		return nil, false
+	}
+	return &sig, true
+}
+
 // 进度条里形如「 45.3%」的百分比
 var progressRe = regexp.MustCompile(`(\d{1,3}(?:\.\d+)?)\s*%`)
 
 // handleImport 导入任务：jtsbuild -c <目标> -load 文件@x,y,z
 func (w *worker) handleImport(it importTask) {
 	logf("收到导入任务 #%d：%s -> %s（机器人 %s）", it.ID, it.Filename, it.Target, it.Bot.Name)
-	ok, message, logText := w.runImport(it)
+	ok, message, logText, needVerify := w.runImport(it)
 	payload := map[string]interface{}{
-		"id": it.ID, "ok": ok, "message": message, "log": logText,
+		"id": it.ID, "ok": ok, "message": message, "log": logText, "need_verify": needVerify,
 	}
 	var out map[string]interface{}
 	if err := w.postJSON("result", payload, &out); err != nil {
@@ -573,10 +617,10 @@ func (w *worker) handleImport(it importTask) {
 	}
 }
 
-func (w *worker) runImport(it importTask) (bool, string, string) {
+func (w *worker) runImport(it importTask) (bool, string, string, bool) {
 	file, cleanup, err := w.download(it.ID, it.URL, it.Filename)
 	if err != nil {
-		return false, "下载文件失败：" + err.Error(), ""
+		return false, "下载文件失败：" + err.Error(), "", false
 	}
 	defer cleanup()
 
@@ -593,6 +637,7 @@ func (w *worker) runImport(it importTask) (bool, string, string) {
 	cmd.Env = append(os.Environ(),
 		"NC_CONFIG_DIR="+cfgDir,
 		"NC_BANNER=short",
+		"NC_NONINTERACTIVE=1",
 	)
 	var buf lockedBuffer
 	cmd.Stdout = &buf
@@ -604,11 +649,21 @@ func (w *worker) runImport(it importTask) (bool, string, string) {
 	if len(tail) > 6000 {
 		tail = tail[len(tail)-6000:]
 	}
+	if sig, ok := parseActionSignal(logText); ok {
+		if sig.Kind == "verify" {
+			return false, "账号需要完成安全验证：请在官方客户端或网页登录一次该账号完成验证，然后在管理后台点击「检查」", tail, true
+		}
+		msg := "需要人工处理：" + sig.Title
+		if sig.Message != "" {
+			msg += "（" + sig.Message + "）"
+		}
+		return false, msg, tail, false
+	}
 	if ctx.Err() == context.DeadlineExceeded {
-		return false, fmt.Sprintf("导入超时（超过 %v）", w.timeout), tail
+		return false, fmt.Sprintf("导入超时（超过 %v）", w.timeout), tail, false
 	}
 	if err != nil {
-		return false, fmt.Sprintf("导入器退出异常：%v", err), tail
+		return false, fmt.Sprintf("导入器退出异常：%v", err), tail, false
 	}
 	if !containsAny(logText, successMarkers) {
 		// 导入器 -load 遇到错误只打印一行然后正常退出（退出码仍是 0），必须看输出判定
@@ -616,14 +671,15 @@ func (w *worker) runImport(it importTask) (bool, string, string) {
 		if line := firstErrorLine(logText); line != "" {
 			msg = line
 		}
-		return false, msg, tail
+		return false, msg, tail, false
 	}
-	return true, "导入完成", tail
+	return true, "导入完成", tail, false
 }
 
 // buildImportArgs 组装 jtsbuild 参数
 func buildImportArgs(it importTask, file string) []string {
 	args := []string{
+		"-noninteractive",
 		"-c", it.Target,
 		"-p", it.Password,
 		"-load", fmt.Sprintf("%s@%d,%d,%d", file, it.X, it.Y, it.Z),
@@ -640,6 +696,100 @@ func buildImportArgs(it importTask, file string) []string {
 		args = append(args, "-uid", it.Bot.UID, "-token", it.Bot.Token)
 	}
 	return args
+}
+
+// botCheckResult 与 jtsbuild check -json 输出一致
+type botCheckResult struct {
+	OK         bool   `json:"ok"`
+	NeedVerify bool   `json:"need_verify"`
+	Method     string `json:"method"`
+	UID        string `json:"uid"`
+	Name       string `json:"name"`
+	Message    string `json:"message"`
+	Error      string `json:"error"`
+}
+
+// handleCheck 账号可用性检查：jtsbuild check -json ...
+func (w *worker) handleCheck(ck checkTask) {
+	logf("收到账号检查 #%d：%s（%s）", ck.BotID, ck.Name, ck.Method)
+	res := w.runCheck(ck)
+	msg := res.Message
+	if !res.OK {
+		if res.Error != "" {
+			msg = res.Error
+		} else if msg == "" {
+			msg = "检查失败"
+		}
+	}
+	payload := map[string]interface{}{
+		"bot_id": ck.BotID, "ok": res.OK, "need_verify": res.NeedVerify, "message": msg,
+	}
+	var out map[string]interface{}
+	if err := w.postJSON("bot_check_result", payload, &out); err != nil {
+		logf("回传检查结果失败 #%d：%v", ck.BotID, err)
+		return
+	}
+	if res.OK {
+		logf("账号检查 #%d 通过：%s", ck.BotID, msg)
+	} else if res.NeedVerify {
+		logf("账号检查 #%d：需要完成安全验证（%s）", ck.BotID, msg)
+	} else {
+		logf("账号检查 #%d 未通过：%s", ck.BotID, msg)
+	}
+}
+
+func (w *worker) runCheck(ck checkTask) botCheckResult {
+	dir := filepath.Join(w.workDir, "check_"+strconv.Itoa(ck.BotID)+"_"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return botCheckResult{Error: "创建检查目录失败：" + err.Error()}
+	}
+	defer os.RemoveAll(dir)
+	args := []string{"check", "-json"}
+	switch strings.ToLower(strings.TrimSpace(ck.Method)) {
+	case "cookie":
+		cf := filepath.Join(dir, "cookie.json")
+		if wperr := os.WriteFile(cf, []byte(ck.Cookie), 0o600); wperr != nil {
+			return botCheckResult{Error: "写入 cookie 临时文件失败：" + wperr.Error()}
+		}
+		args = append(args, "-cookie", cf)
+	case "password":
+		args = append(args, "-u", ck.Account, "-P", ck.Password)
+	default: // token
+		args = append(args, "-uid", ck.UID, "-token", ck.Token)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, w.jtsBin, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "NC_NONINTERACTIVE=1", "NC_BANNER=short")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	logf("执行检查：%s %s", filepath.Base(w.jtsBin), strings.Join(maskArgs(args), " "))
+	err := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return botCheckResult{Error: "检查超时（超过 2 分钟）"}
+	}
+	out := strings.TrimSpace(stdout.String())
+	line := out
+	if i := strings.LastIndex(out, "\n"); i >= 0 {
+		line = strings.TrimSpace(out[i+1:])
+	}
+	var res botCheckResult
+	if json.Unmarshal([]byte(line), &res) == nil && (res.OK || res.NeedVerify || res.Error != "" || res.Message != "") {
+		if !res.OK && res.Error == "" {
+			res.Error = strings.TrimSpace(stderr.String())
+			if res.Error == "" {
+				res.Error = fmt.Sprintf("检查失败（退出码 %v）", err)
+			}
+		}
+		return res
+	}
+	msg := strings.TrimSpace(stderr.String())
+	if msg == "" {
+		msg = fmt.Sprintf("调用 jtsbuild check 失败: %v %s", err, trimStr(out, 300))
+	}
+	return botCheckResult{Error: msg}
 }
 
 // maskArgs 日志里不打印密码/token/cookie

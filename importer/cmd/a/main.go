@@ -67,6 +67,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "count" {
 		os.Exit(runCountCmd(os.Args[2:]))
 	}
+	// 子命令：check  用邮箱密码 / cookie 实际登录一次，检验账号是否可用
+	// （管理后台新建机器人后自动检查、点「检查」按钮时由 Worker 调用）
+	if len(os.Args) > 1 && os.Args[1] == "check" {
+		os.Exit(runCheckCmd(os.Args[2:]))
+	}
 
 	// 建筑解析进度（.schematic 解压 / .mcworld 解 zip 等）：单行进度条，
 	// 与导入/导出进度共用同一行（uibar 仲裁）。
@@ -130,6 +135,7 @@ func main() {
 	fs.BoolVar(&versionFlag, "version", false, "打印版本号、构建时间和平台并退出")
 	fs.BoolVar(&versionFlag, "v", false, "同 -version")
 	autoResumeFlag := fs.Bool("auto-resume", false, "连上后自动续导上次未完成的任务（默认关：只提示，输入 reload1 才续）")
+	nonInteractiveFlag := fs.Bool("noninteractive", false, "非交互模式（Worker 用）：需要人工处理的提示不等待回车，直接上报信号并退出")
 	fs.Usage = usage
 	fs.Parse(os.Args[1:])
 	if versionFlag {
@@ -185,13 +191,17 @@ func main() {
 		tokenOverride:   strings.TrimSpace(*tokenFlag),
 		in:              bufio.NewReader(os.Stdin),
 		tickingPerJob:   true, // 一个任务一个常加载区域（建->导->删）
+		nonInteractive:  *nonInteractiveFlag || envNonInteractive(),
 	}
 	if err := app.Run(); err != nil {
 		fmt.Println()
 		fmt.Println("  " + err.Error())
-		// 直接退出会让窗口瞬间消失（看起来像闪退），这里等一下让用户看清原因
-		fmt.Print("\n  按回车退出...")
-		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		// 直接退出会让窗口瞬间消失（看起来像闪退），这里等一下让用户看清原因；
+		// 非交互模式（Worker）下不能等，否则会把执行器卡死
+		if !app.nonInteractive {
+			fmt.Print("\n  按回车退出...")
+			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		}
 		os.Exit(1)
 	}
 }
@@ -204,6 +214,7 @@ func usage() {
   ` + prog + ` -c '@4619956744566574402'
                                 直接进联机大厅（@ 后跟房间号）
   ` + prog + ` count <文件>          只解析建筑文件，输出方块数与尺寸（不连服务器）
+  ` + prog + ` check -u <账号> -P <密码>  实际登录一次，检查账号是否可用（不需要服务器）
   ` + prog + ` -v                   看版本、构建时间、目标平台
 
 参数:
@@ -217,6 +228,8 @@ func usage() {
   -name <名字>   机器人显示名
   -notify <谁>   游戏内进度发送目标，默认 @a
   -no-notify     关闭游戏内进度
+  -noninteractive 非交互模式（Worker 用）：需要人工处理的提示不等待回车，
+                 打印 @@JTS_ACTION@@ 信号行并以专用退出码退出
   -v, -version   打印版本号 / 构建时间 / 目标平台并退出
   -h, -help      这份帮助
 
@@ -268,6 +281,8 @@ type App struct {
 	memStats time.Duration
 	// autoMode 自动重连中：任何交互式提问都要跳过，改用缓存/内置账号
 	autoMode bool
+	// nonInteractive 非交互模式（Worker 调用）：不读 stdin，需要人工处理时直接上报信号并退出
+	nonInteractive bool
 	// quiet 导入/导出进行中：除了那一条进度条，其它输出一律不打
 	quiet bool
 	// eof 输入流已结束（管道喂完）：REPL 直接退出，避免空转刷屏
@@ -1811,6 +1826,12 @@ const inputBOM = "\ufeff"
 // ask 读一行。输入流结束（管道读完/EOF）时置 a.eof 并返回空串，
 // 由 REPL 判断退出 -- 否则会在 EOF 上无限打印提示符，几秒钟就能写出几 GB 日志。
 func (a *App) ask() string {
+	// 非交互模式（Worker）：永远不读 stdin，直接当作输入流结束，
+	// 避免任何交互式提问把执行器卡在终端上
+	if a.nonInteractive {
+		a.eof = true
+		return ""
+	}
 	line, err := a.in.ReadString('\n')
 	if err != nil {
 		if line == "" {
@@ -2109,6 +2130,19 @@ func (a *App) promptAction(title string, steps []string, tips string) {
 		fmt.Printf("  | 说明：%s\n", tips)
 	}
 	fmt.Println("  +--------------------------------------------")
+	if a.nonInteractive {
+		// Worker / 云端执行器场景：没人坐在终端前，不能等回车。
+		// 打印机器可解析的信号（kind=verify 表示需要完成安全验证）并立刻退出。
+		kind := "action"
+		if isVerifyAction(title) {
+			kind = "verify"
+		}
+		msg := tips
+		if msg == "" && len(steps) > 0 {
+			msg = steps[0]
+		}
+		emitActionAndExit(actionSignal{Kind: kind, Title: title, Message: msg})
+	}
 	fmt.Print("  做完后直接按回车继续（输入 q 放弃）：")
 	if strings.ToLower(strings.TrimSpace(a.ask())) == "q" {
 		fmt.Println("  已放弃")

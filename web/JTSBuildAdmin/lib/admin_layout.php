@@ -22,10 +22,12 @@ function admin_nav_items()
             $pendingTasks++;
         }
     }
+    // v1.1.7：机器人账号可用性检查未通过的（需安全验证 / 待检查 / 检查中 / 检查失败）在导航上提醒管理员
+    $botsNeedCheck = function_exists('bots_needing_verify_count') ? bots_needing_verify_count() : 0;
     return array(
         'admin' => array('控制台', '<rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/>', 0),
         'admin_users' => array('用户管理', '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2"/><path d="M16 8.5a3 3 0 100-1M18 20c0-2.2-.8-4-2.2-5.1"/>', 0),
-        'admin_bots' => array('机器人管理', '<rect x="4" y="8" width="16" height="11" rx="2.6"/><path d="M12 8V4M9 13h.01M15 13h.01M8.5 19v2M15.5 19v2"/>', 0),
+        'admin_bots' => array('机器人管理', '<rect x="4" y="8" width="16" height="11" rx="2.6"/><path d="M12 8V4M9 13h.01M15 13h.01M8.5 19v2M15.5 19v2"/>', $botsNeedCheck),
         'admin_tasks' => array('导入任务', '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="19" cy="18" r="1.6"/>', $pendingTasks),
         'admin_tickets' => array('工单处理', '<path d="M4 5h16v11H9l-5 4V5z"/><path d="M8 9h8M8 12h5"/>', $pendingTickets),
         'admin_codes' => array('激活码', '<path d="M12 3l8 4v5c0 4.6-3 8.2-8 10-5-1.8-8-5.4-8-10V7l8-4z"/><path d="M9.5 12l2 2 3.5-4"/>', 0),

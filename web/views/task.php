@@ -173,7 +173,7 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
         <?php foreach ($bots as $b) {
             $bst = bot_state($b);
             $bsm = bot_state_meta($bst, true);
-            $dis = ($bst === 'busy' || $bst === 'disabled');
+            $dis = ($bst === 'busy' || $bst === 'disabled' || $bst === 'verify');
             ?>
           <label class="bot-option<?php echo $dis ? ' disabled' : ''; ?>">
             <input type="radio" name="bot_id" value="<?php echo (int)$b['id']; ?>" <?php echo ((int)$t['bot_id'] === (int)$b['id'] && !$dis) ? 'checked' : ''; ?> <?php echo $dis ? 'disabled' : ''; ?> required>

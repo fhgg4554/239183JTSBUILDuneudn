@@ -103,7 +103,7 @@ if (count($post) > 0) {
             <?php foreach ($bots as $b) {
                 $st = bot_state($b);
                 $sm = bot_state_meta($st, true);
-                $dis = ($st === 'busy' || $st === 'disabled');
+                $dis = ($st === 'busy' || $st === 'disabled' || $st === 'verify');
                 $isChecked = ((int)$pref['bot_id'] === (int)$b['id'] && !$dis) || ((int)$pref['bot_id'] === 0 && $st === 'idle');
                 ?>
               <label class="bot-option<?php echo $dis ? ' disabled' : ''; ?>">

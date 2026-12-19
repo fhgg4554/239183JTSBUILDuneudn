@@ -528,7 +528,7 @@ function act_task_confirm()
     $serverPass = u_sub(post_val('server_pass', (string)$task['password']), 0, 64);
     $botId = (int)post_val('bot_id', (string)$task['bot_id']);
     $bot = find_bot($botId);
-    if (!$bot || (isset($bot['status']) && $bot['status'] === 'disabled')) {
+    if (!$bot || (isset($bot['status']) && $bot['status'] === 'disabled') || bot_verify_blocked($bot)) {
         flash('err', '请选择一个可用的机器人');
         redirect_to($back);
     }
@@ -555,6 +555,9 @@ function act_task_confirm()
             return $bots;
         }
         if (isset($bots[$i]['status']) && $bots[$i]['status'] === 'disabled') {
+            return $bots;
+        }
+        if (bot_verify_blocked($bots[$i])) {
             return $bots;
         }
         if ((int)$bots[$i]['current_task'] > 0) {

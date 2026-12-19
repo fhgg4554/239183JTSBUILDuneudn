@@ -72,3 +72,42 @@ func TestResolveJTSBin(t *testing.T) {
 		t.Fatalf("空白参数解析 = %q", got)
 	}
 }
+
+// TestParseActionSignal 非交互信号解析：导入器遇到「需要你操作」时打印的信号行
+func TestParseActionSignal(t *testing.T) {
+	log := "  正在登录...\r\n  +- 需要你操作 ---\r\n  | 网易要求先完成安全验证\r\n" +
+		"  [非交互模式] 检测到需要人工处理，已中止并上报平台：网易要求先完成安全验证\r\n" +
+		"@@JTS_ACTION@@ {\"kind\":\"verify\",\"title\":\"网易要求先完成安全验证\",\"message\":\"账号存在安全风险，请进行安全验证\"}\r\n"
+	sig, ok := parseActionSignal(log)
+	if !ok {
+		t.Fatal("应解析出信号")
+	}
+	if sig.Kind != "verify" || sig.Title != "网易要求先完成安全验证" || sig.Message != "账号存在安全风险，请进行安全验证" {
+		t.Fatalf("信号字段不对：%+v", sig)
+	}
+	if _, ok := parseActionSignal("普通输出，没有信号"); ok {
+		t.Fatal("没有标记时不应解析出信号")
+	}
+	if _, ok := parseActionSignal("@@JTS_ACTION@@ 不是JSON"); ok {
+		t.Fatal("坏 JSON 不应解析成功")
+	}
+}
+
+// TestBuildImportArgsNonInteractive 导入任务必须带 -noninteractive，避免在终端等回车
+func TestBuildImportArgsNonInteractive(t *testing.T) {
+	it := importTask{
+		ID: 1, Target: "@123456", Password: "p", X: 1, Y: 2, Z: 3,
+		Bot: botInfo{ID: 2, Name: "bot", Method: "password", Account: "a@b.com", Password: "secret"},
+	}
+	args := buildImportArgs(it, "/tmp/a.mcworld")
+	joined := strings.Join(args, " ")
+	for _, want := range []string{"-noninteractive", "-u a@b.com", "-P secret", "-c @123456", "-load /tmp/a.mcworld@1,2,3"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("参数缺少 %q：%s", want, joined)
+		}
+	}
+	masked := strings.Join(maskArgs(args), " ")
+	if strings.Contains(masked, "secret") {
+		t.Fatalf("日志掩码没有隐藏密码：%s", masked)
+	}
+}

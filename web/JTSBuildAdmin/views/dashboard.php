@@ -12,6 +12,19 @@ $users = users_all();
 $tasks = tasks_visible_on('admin');
 $tickets = tickets_visible_on('admin');
 $bots = bots_all();
+$botVerifyCount = 0;
+$botPendingCheck = 0;
+foreach ($bots as $b) {
+    if (isset($b['status']) && $b['status'] === 'disabled') {
+        continue;
+    }
+    $vs = bot_verify_state($b);
+    if ($vs === 'need_verify') {
+        $botVerifyCount++;
+    } elseif ($vs === 'pending' || $vs === 'checking') {
+        $botPendingCheck++;
+    }
+}
 $codes = store_read('codes', array());
 $totalPoints = 0;
 $banned = 0;
@@ -90,7 +103,7 @@ $checks = array(
   <div class="card astat" data-reveal style="--d:180ms">
     <div class="astat-label">机器人与执行器</div>
     <div class="astat-value"><?php echo count($bots); ?> <small class="astat-unit">台</small></div>
-    <div class="astat-sub"><span class="live-dot<?php echo $on ? ' on' : ''; ?>"></span>Worker <?php echo $on ? '在线' : '离线'; ?><?php echo $lastSeen > 0 ? ' · 最近心跳 ' . fmt_time($lastSeen, 'm-d H:i:s') : ''; ?></div>
+    <div class="astat-sub"><span class="live-dot<?php echo $on ? ' on' : ''; ?>"></span>Worker <?php echo $on ? '在线' : '离线'; ?><?php echo $lastSeen > 0 ? ' · 最近心跳 ' . fmt_time($lastSeen, 'm-d H:i:s') : ''; ?><?php if ($botVerifyCount > 0) { ?> · <a href="<?php echo h(admin_url('admin_bots')); ?>"><?php echo (int)$botVerifyCount; ?> 台需安全验证</a><?php } elseif ($botPendingCheck > 0) { ?> · 检查中 <?php echo (int)$botPendingCheck; ?> 台<?php } ?></div>
   </div>
 </div>
 
