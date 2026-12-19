@@ -30,6 +30,7 @@
    - PHP 内置服务器（Dockerfile / 本地）：`web/router.php` 已拦截 `/data` 与隐藏文件（返回 403）。
 5. 浏览器打开站点 → **首次访问自动安装**，默认管理员 **`admin` / `admin888`**，登录后立即到「用户中心」改密码。
 6. 数据持久化：所有运行数据在 `web/data/`（`users.json`、`tasks.json`、`bots.json`、`codes.json`、`ledger.json`、`tickets.json`、`files/` 等）。**重新部署前请备份该目录**；若平台重建实例会清空文件系统，请使用持久化磁盘或重新上传备份。
+7. **免费 PHP 共享主机也可用**（ByetHost / InfinityFree 等，免 SSH、带持久磁盘）：把 `web/` 里的内容（或另附的「网页上传包」）解压到 `htdocs` 即可。这类主机前面有 JS 挑战页（`aes.js` / `slowAES.decrypt`）并会 403 掉 Go 默认 User-Agent —— **Worker 1.1.1 已内置自动处理**（本地解出 `__test` Cookie 重试 + 使用 `JTSBuild-Worker/x.y.z` UA），无需额外配置；免费主机通常限制单文件上传 10MB，部署后请把后台「单文件大小上限」调到 8~10MB。
 
 ### 方式 B：容器型云托管（本仓库根目录 `Dockerfile`）
 

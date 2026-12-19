@@ -22,6 +22,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -41,7 +44,7 @@ import (
 )
 
 // Worker 版本
-const workerVersion = "1.1.0"
+const workerVersion = "1.1.1"
 
 // apiResp 轮询接口的返回
 type apiResp struct {
@@ -103,6 +106,7 @@ type worker struct {
 	timeout time.Duration
 	http    *http.Client
 	mu      sync.Mutex
+	cookies map[string]string // host -> ByetHost 系 JS 挑战解出的 __test Cookie
 }
 
 func main() {
@@ -233,6 +237,93 @@ func (w *worker) endpoint(action string) string {
 	return w.apiBase + "/api.php?action=" + url.QueryEscape(action)
 }
 
+// ByetHost / iFastNet 免费主机（gt.tc、byethost、InfinityFree 等）会对没有 Cookie 的请求返回
+// 一个 JS 挑战页：页面用 slowAES.decrypt(c, 2, a, b) 解出 Cookie "__test" 后刷新页面。
+// 浏览器会自动执行；Worker 没有 JS 引擎，这里直接用 AES-128-CBC 解出来并带上 Cookie 重发，
+// 否则 API 调用拿到的是 HTML 挑战页而不是 JSON。
+var byetChallengeRe = regexp.MustCompile(`a=toNumbers\("([0-9a-fA-F]+)"\),b=toNumbers\("([0-9a-fA-F]+)"\),c=toNumbers\("([0-9a-fA-F]+)"\)`)
+
+// solveByetChallenge 从挑战页里解出 __test Cookie 的十六进制值
+func solveByetChallenge(html string) (string, bool) {
+	m := byetChallengeRe.FindStringSubmatch(html)
+	if m == nil {
+		return "", false
+	}
+	key, e1 := hex.DecodeString(m[1])
+	iv, e2 := hex.DecodeString(m[2])
+	ct, e3 := hex.DecodeString(m[3])
+	if e1 != nil || e2 != nil || e3 != nil || len(key) != 16 || len(iv) != 16 || len(ct) == 0 || len(ct)%16 != 0 {
+		return "", false
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", false
+	}
+	out := make([]byte, len(ct))
+	cipher.NewCBCDecrypter(block, iv).CryptBlocks(out, ct)
+	return hex.EncodeToString(out), true
+}
+
+func (w *worker) cookieFor(host string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.cookies == nil {
+		return ""
+	}
+	return w.cookies[host]
+}
+
+func (w *worker) setCookie(host, val string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.cookies == nil {
+		w.cookies = map[string]string{}
+	}
+	w.cookies[host] = val
+}
+
+// doHTTP 发送请求；若命中 ByetHost 系 JS 挑战页，解出 __test Cookie 后自动重试（最多 3 次）。
+// body 为请求体（可为 nil）；每次重试会用同一份 body 重新构造请求体。
+// 注意：ByetHost 的前台 openresty 会直接 403 掉 Go 默认的 User-Agent（Go-http-client/...），
+// 所以这里统一带一个普通客户端 UA。
+func (w *worker) doHTTP(c *http.Client, req *http.Request, body []byte) (*http.Response, error) {
+	host := req.URL.Host
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", "JTSBuild-Worker/"+workerVersion)
+	}
+	for attempt := 0; attempt < 3; attempt++ {
+		if body != nil {
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			req.ContentLength = int64(len(body))
+		}
+		if req.Header.Get("Cookie") == "" {
+			if ck := w.cookieFor(host); ck != "" {
+				req.Header.Set("Cookie", "__test="+ck)
+			}
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		ct := strings.ToLower(resp.Header.Get("Content-Type"))
+		if resp.StatusCode != 200 || !strings.Contains(ct, "text/html") {
+			return resp, nil
+		}
+		peek, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		tok, ok := solveByetChallenge(string(peek))
+		if !ok {
+			// 不是挑战页：把已读部分接回 body，交给调用方
+			resp.Body = io.NopCloser(io.MultiReader(bytes.NewReader(peek), resp.Body))
+			return resp, nil
+		}
+		resp.Body.Close()
+		w.setCookie(host, tok)
+		req.Header.Set("Cookie", "__test="+tok)
+		logf("主机 JS 挑战已通过（%s，__test Cookie 已更新）", host)
+	}
+	return nil, errors.New("主机的 JS 挑战页未能通过")
+}
+
 // postJSON 调平台 API（带 Worker Key）
 func (w *worker) postJSON(action string, payload interface{}, out interface{}) error {
 	body, _ := json.Marshal(payload)
@@ -242,7 +333,7 @@ func (w *worker) postJSON(action string, payload interface{}, out interface{}) e
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Worker-Key", w.key)
-	resp, err := w.http.Do(req)
+	resp, err := w.doHTTP(w.http, req, body)
 	if err != nil {
 		return err
 	}
@@ -298,7 +389,7 @@ func (w *worker) download(taskID int, fileURL, filename string) (string, func(),
 		return "", func() {}, err
 	}
 	req.Header.Set("X-Worker-Key", w.key)
-	resp, err := client.Do(req)
+	resp, err := w.doHTTP(client, req, nil)
 	if err != nil {
 		cleanup()
 		return "", func() {}, err
