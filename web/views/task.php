@@ -1,6 +1,7 @@
 <?php
 /**
- * JTS Build Web —— 导入任务详情（解析结果、建筑预览、确认导入、进度日志）
+ * JTS Build Web —— 导入任务详情（解析结果、建筑预览、确认导入、进度）
+ * v1.1.6：错误日志 / 详细错误信息仅在管理后台可见；用户端仅显示错误提示与反馈工单入口。
  */
 if (!defined('JTS_ROOT')) {
     http_response_code(403);
@@ -13,8 +14,8 @@ $pageTitle = '导入任务 #' . $id;
 define('JTS_PAGE_PREVIEW', true);
 layout_header($pageTitle, 'tasks');
 
-if (!$t || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
-    echo '<div class="card center-card"><div class="empty"><div class="empty-ico">✕</div><h1>任务不存在</h1><p class="muted">该导入任务不存在，或者不属于当前账号。</p><p><a class="btn btn-primary" href="' . h(page_url('tasks')) . '">返回我的导入</a></p></div></div>';
+if (!$t || !task_visible_on($t, 'user') || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
+    echo '<div class="card center-card"><div class="empty"><div class="empty-ico">✕</div><h1>任务不存在</h1><p class="muted">该导入任务不存在、已在本端删除，或者不属于当前账号。</p><p><a class="btn btn-primary" href="' . h(page_url('tasks')) . '">返回我的导入</a></p></div></div>';
     layout_footer();
     exit;
 }
@@ -26,10 +27,11 @@ $owner = find_user($t['user_id']);
 $canCancel = in_array($t['status'], array('pending_parse', 'parsing', 'awaiting_confirm', 'parse_failed', 'queued'), true) && ($isOwner || is_admin());
 $bots = bots_all();
 $hasPreview = !empty($t['has_preview']);
+$ticketUrl = page_url('ticket_new', array('task_id' => (int)$t['id']));
 ?>
 <div class="page-head anim-up">
   <div>
-    <a class="back" href="<?php echo h(page_url(is_admin() && !$isOwner ? 'tasks' : 'tasks')); ?>">← 我的导入</a>
+    <a class="back" href="<?php echo h(page_url('tasks')); ?>">← 我的导入</a>
     <h1>导入任务 #<?php echo (int)$t['id']; ?> <?php echo badge($sm[0], $sm[1]); ?></h1>
     <p class="muted"><span class="ellipsis-inline"><?php echo h($t['orig_name']); ?></span> · 创建于 <?php echo fmt_time($t['created_at']); ?><?php if (!$isOwner) { ?> · 用户：<?php echo h($t['username']); ?><?php } ?></p>
   </div>
@@ -60,7 +62,7 @@ $hasPreview = !empty($t['has_preview']);
 <?php } elseif (in_array($t['status'], array('pending_parse', 'parsing'), true)) { ?>
 <div class="card preview-card preview-waiting anim-up" data-reveal>
   <div class="card-head"><h2>建筑预览</h2><span class="muted small">解析完成后自动生成</span></div>
-  <div class="preview-skeleton"><span class="sk-shimmer"></span><span class="sk-text">执行器正在解析文件，稍后这里会出现顶视平面图与 2.5D 立体预览…</span></div>
+  <div class="preview-skeleton"><span class="sk-shimmer"></span><span class="sk-text">正在解析文件，稍后这里会出现顶视平面图与 2.5D 立体预览…</span></div>
 </div>
 <?php } ?>
 
@@ -75,7 +77,7 @@ $hasPreview = !empty($t['has_preview']);
           <?php if ($t['blocks'] > 0) { ?>
             <b class="big-num"><?php echo fmt_num($t['blocks']); ?></b> 个非空气方块
           <?php } elseif (in_array($t['status'], array('pending_parse', 'parsing'), true)) { ?>
-            <span class="muted">等待机器人执行器解析…</span>
+            <span class="muted">等待解析…</span>
           <?php } else { ?>
             <span class="muted">-</span>
           <?php } ?>
@@ -85,18 +87,20 @@ $hasPreview = !empty($t['has_preview']);
       <tr><th>建筑尺寸</th><td><?php echo (int)$t['width']; ?> × <?php echo (int)$t['height']; ?> × <?php echo (int)$t['length']; ?>（X × Y × Z）</td></tr>
       <?php if ($t['format'] !== '') { ?><tr><th>格式</th><td class="small"><?php echo h($t['format']); ?></td></tr><?php } ?>
       <?php } ?>
-      <?php if ($t['parse_error'] !== '') { ?>
-      <tr><th>解析错误</th><td><div class="error-box"><?php echo h($t['parse_error']); ?></div></td></tr>
-      <?php } ?>
     </table>
     <?php if ($t['status'] === 'parse_failed') { ?>
-      <form method="post" action="<?php echo h(page_url('task', array('id' => (int)$t['id']))); ?>" class="inline-form" data-single-submit>
-        <?php echo csrf_field(); ?>
-        <input type="hidden" name="act" value="task_reparse">
-        <input type="hidden" name="id" value="<?php echo (int)$t['id']; ?>">
-        <button class="btn btn-primary" type="submit">重新解析</button>
-        <span class="muted small">常见原因：文件损坏 / 不是支持的格式 / .mcworld 文件名缺少区域标记。</span>
-      </form>
+      <div class="error-box">解析失败：文件可能已损坏、格式不受支持，或 .mcworld 文件名缺少区域标记。详细错误信息仅管理员可见，如需协助请提交工单反馈任务编号 #<?php echo (int)$t['id']; ?>。</div>
+      <div class="inline-form mt-16">
+        <a class="btn btn-soft" href="<?php echo h($ticketUrl); ?>">提交工单反馈 →</a>
+        <?php if ($isOwner) { ?>
+        <form method="post" action="<?php echo h(page_url('task', array('id' => (int)$t['id']))); ?>" class="inline-form" data-single-submit>
+          <?php echo csrf_field(); ?>
+          <input type="hidden" name="act" value="task_reparse">
+          <input type="hidden" name="id" value="<?php echo (int)$t['id']; ?>">
+          <button class="btn btn-primary" type="submit">重新解析</button>
+        </form>
+        <?php } ?>
+      </div>
     <?php } ?>
   </div>
 
@@ -168,7 +172,7 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
       <div class="bot-pick">
         <?php foreach ($bots as $b) {
             $bst = bot_state($b);
-            $bsm = bot_state_meta($bst);
+            $bsm = bot_state_meta($bst, true);
             $dis = ($bst === 'busy' || $bst === 'disabled');
             ?>
           <label class="bot-option<?php echo $dis ? ' disabled' : ''; ?>">
@@ -202,7 +206,8 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
   <div class="result-ico">!</div>
   <div>
     <h2>导入失败<?php echo !empty($t['refunded']) ? '（积分已退回）' : ''; ?></h2>
-    <p><?php echo h($t['message'] !== '' ? $t['message'] : '机器人报告导入失败'); ?></p>
+    <p>本次导入未能完成<?php echo !empty($t['refunded']) ? '，已扣除的积分已自动退回' : ''; ?>。详细错误信息仅管理员可见；如需协助，请提交工单反馈任务编号 #<?php echo (int)$t['id']; ?>。</p>
+    <p class="mt-16"><a class="btn btn-soft" href="<?php echo h($ticketUrl); ?>">提交工单反馈 →</a></p>
   </div>
 </div>
 <?php } elseif ($t['status'] === 'cancelled') { ?>
@@ -210,15 +215,8 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
   <div class="result-ico gray">−</div>
   <div>
     <h2>任务已取消<?php echo !empty($t['refunded']) ? '（积分已退回）' : ''; ?></h2>
-    <p class="muted"><?php echo h($t['message']); ?></p>
+    <p class="muted">该任务已取消，如已扣除积分将自动退回。</p>
   </div>
-</div>
-<?php } ?>
-
-<?php if ($t['log'] !== '') { ?>
-<div class="card anim-up" data-reveal>
-  <h2>运行日志</h2>
-  <pre class="log-box"><?php echo h($t['log']); ?></pre>
 </div>
 <?php } ?>
 
@@ -231,6 +229,7 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
     <button class="btn btn-danger" type="submit">取消任务<?php echo (int)$t['points_paid'] > 0 ? '并退回 ' . (int)$t['points_paid'] . ' 积分' : ''; ?></button>
   </form>
   <?php } ?>
+  <a class="btn btn-ghost" href="<?php echo h($ticketUrl); ?>">反馈工单</a>
   <a class="btn btn-ghost" href="<?php echo h(page_url('lobby')); ?>">再导一个</a>
   <?php if (is_admin()) { ?><a class="btn btn-ghost" href="<?php echo h(admin_url('admin_task', array('id' => (int)$t['id']))); ?>">管理视角</a><?php } ?>
 </div>

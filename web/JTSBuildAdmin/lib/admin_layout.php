@@ -11,13 +11,13 @@ if (!defined('JTS_ROOT')) {
 function admin_nav_items()
 {
     $pendingTickets = 0;
-    foreach (tickets_all() as $t) {
+    foreach (tickets_visible_on('admin') as $t) {
         if ($t['status'] !== 'closed') {
             $pendingTickets++;
         }
     }
     $pendingTasks = 0;
-    foreach (tasks_all() as $t) {
+    foreach (tasks_visible_on('admin') as $t) {
         if (in_array($t['status'], array('pending_parse', 'parsing', 'queued', 'running'), true)) {
             $pendingTasks++;
         }
@@ -97,7 +97,7 @@ function admin_layout_header($title, $active = 'admin')
 <?php
     $flashes = take_flash();
     if (count($flashes) > 0) {
-        echo '<div class="flash-stack inline-stack" id="flash-stack" role="status" aria-live="polite">';
+        echo '<div class="flash-stack" id="flash-stack" role="status" aria-live="polite">';
         foreach ($flashes as $f) {
             $type = $f['type'] === 'ok' ? 'ok' : ($f['type'] === 'warn' ? 'warn' : 'err');
             $ico = $type === 'ok' ? '✓' : ($type === 'warn' ? '!' : '×');

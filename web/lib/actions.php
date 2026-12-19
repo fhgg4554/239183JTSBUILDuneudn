@@ -40,9 +40,11 @@ function handle_action()
         case 'task_confirm':      act_task_confirm(); break;
         case 'task_cancel':       act_task_cancel(); break;
         case 'task_reparse':      act_task_reparse(); break;
+        case 'task_bulk_delete':  act_task_bulk_delete(); break;
         case 'ticket_create':     act_ticket_create(); break;
         case 'ticket_reply':      act_ticket_reply(); break;
         case 'ticket_close':      act_ticket_close(); break;
+        case 'ticket_bulk_delete': act_ticket_bulk_delete(); break;
         case 'redeem':            act_redeem(); break;
         case 'profile_password':  act_profile_password(); break;
         default:
@@ -464,7 +466,7 @@ function act_task_create()
             'bot_id' => $botId,
             'bot_name' => $botName,
             'progress' => 0,
-            'message' => '等待执行器解析',
+            'message' => '等待解析',
             'log' => '',
             'has_preview' => false,
             'preview_at' => 0,
@@ -497,7 +499,7 @@ function act_task_confirm()
     $id = (int)post_val('id', '0');
     $back = page_url('task', array('id' => $id));
     $task = find_task($id);
-    if (!$task || (int)$task['user_id'] !== (int)$u['id']) {
+    if (!$task || !task_visible_on($task, 'user') || (int)$task['user_id'] !== (int)$u['id']) {
         flash('err', '任务不存在');
         redirect_to(page_url('tasks'));
     }
@@ -657,7 +659,7 @@ function act_task_cancel()
     $id = (int)post_val('id', '0');
     $back = page_url('task', array('id' => $id));
     $task = find_task($id);
-    if (!$task || ((int)$task['user_id'] !== (int)$u['id'] && !is_admin())) {
+    if (!$task || !task_visible_on($task, 'user') || ((int)$task['user_id'] !== (int)$u['id'] && !is_admin())) {
         flash('err', '任务不存在');
         redirect_to(page_url('tasks'));
     }
@@ -693,7 +695,7 @@ function act_task_reparse()
     $id = (int)post_val('id', '0');
     $back = page_url('task', array('id' => $id));
     $task = find_task($id);
-    if (!$task || ((int)$task['user_id'] !== (int)$u['id'] && !is_admin())) {
+    if (!$task || !task_visible_on($task, 'user') || ((int)$task['user_id'] !== (int)$u['id'] && !is_admin())) {
         flash('err', '任务不存在');
         redirect_to(page_url('tasks'));
     }
@@ -721,6 +723,32 @@ function act_task_reparse()
     });
     gh_dispatch('任务 #' . $id . ' 重新解析');
     flash('ok', '已重新排队解析');
+    redirect_to($back);
+}
+
+/** 用户端批量删除任务（仅软删本端；管理端已删的同一记录会物理移除） */
+function act_task_bulk_delete()
+{
+    $u = current_user();
+    $f = post_val('back_status');
+    $allowedFilters = array('pending', 'awaiting_confirm', 'active', 'success', 'failed');
+    if (!in_array($f, $allowedFilters, true)) {
+        $f = '';
+    }
+    $back = page_url('tasks', array('status' => $f));
+    post_form_guard($back);
+    $ids = isset($_POST['ids']) && is_array($_POST['ids']) ? $_POST['ids'] : array();
+    $res = tasks_bulk_delete($ids, 'user', (int)$u['id']);
+    $done = (int)$res['deleted'] + (int)$res['purged'];
+    if ($done <= 0) {
+        flash('warn', '请先勾选要删除的任务记录');
+    } else {
+        $msg = '已删除 ' . $done . ' 条任务记录';
+        if ((int)$res['purged'] > 0) {
+            $msg .= '（其中 ' . (int)$res['purged'] . ' 条管理端也已删除，已从系统永久移除）';
+        }
+        flash('ok', $msg);
+    }
     redirect_to($back);
 }
 
@@ -934,7 +962,7 @@ function act_ticket_reply()
     }
     $text = post_text('content', 2000);
     $t = find_ticket($id);
-    if (!$t || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
+    if (!$t || !ticket_visible_on($t, 'user') || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
         flash('err', '工单不存在');
         redirect_to(page_url('tickets'));
     }
@@ -981,7 +1009,7 @@ function act_ticket_close()
     $back = page_url('ticket', array('id' => $id));
     post_form_guard($back);
     $t = find_ticket($id);
-    if (!$t || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
+    if (!$t || !ticket_visible_on($t, 'user') || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
         flash('err', '工单不存在');
         redirect_to(page_url('tickets'));
     }
@@ -994,5 +1022,26 @@ function act_ticket_close()
         return $ts;
     });
     flash('ok', '工单已关闭');
+    redirect_to($back);
+}
+
+/** 用户端批量删除工单（仅软删本端；管理端已删的同一记录会物理移除） */
+function act_ticket_bulk_delete()
+{
+    $u = current_user();
+    $back = page_url('tickets');
+    post_form_guard($back);
+    $ids = isset($_POST['ids']) && is_array($_POST['ids']) ? $_POST['ids'] : array();
+    $res = tickets_bulk_delete($ids, 'user', (int)$u['id']);
+    $done = (int)$res['deleted'] + (int)$res['purged'];
+    if ($done <= 0) {
+        flash('warn', '请先勾选要删除的工单记录');
+    } else {
+        $msg = '已删除 ' . $done . ' 条工单记录';
+        if ((int)$res['purged'] > 0) {
+            $msg .= '（其中 ' . (int)$res['purged'] . ' 条管理端也已删除，已从系统永久移除）';
+        }
+        flash('ok', $msg);
+    }
     redirect_to($back);
 }

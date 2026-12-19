@@ -11,8 +11,8 @@ admin_layout_header('任务详情', 'admin_tasks');
 
 $id = (int)get_val('id', '0');
 $t = find_task($id);
-if (!$t) {
-    echo '<div class="card"><div class="empty"><div class="empty-ico">✕</div><b>任务不存在</b><p>该导入任务可能已被删除。</p><p><a class="btn btn-primary" href="' . h(admin_url('admin_tasks')) . '">返回任务列表</a></p></div></div>';
+if (!$t || !task_visible_on($t, 'admin')) {
+    echo '<div class="card"><div class="empty"><div class="empty-ico">✕</div><b>任务不存在</b><p>该导入任务可能已被删除，或已在管理端删除（用户端仍保留时不会在管理端显示）。</p><p><a class="btn btn-primary" href="' . h(admin_url('admin_tasks')) . '">返回任务列表</a></p></div></div>';
     admin_layout_footer();
     exit;
 }

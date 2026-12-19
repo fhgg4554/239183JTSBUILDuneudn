@@ -11,8 +11,8 @@ $id = (int)get_val('id', '0');
 $t = find_ticket($id);
 $pageTitle = '工单详情';
 layout_header('工单详情', 'tickets');
-if (!$t || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
-    echo '<div class="card center-card"><div class="empty"><div class="empty-ico">✕</div><h1>工单不存在</h1><p class="muted">该工单不存在，或者不属于当前账号。</p><p><a class="btn btn-primary" href="' . h(page_url('tickets')) . '">返回工单中心</a></p></div></div>';
+if (!$t || !ticket_visible_on($t, 'user') || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
+    echo '<div class="card center-card"><div class="empty"><div class="empty-ico">✕</div><h1>工单不存在</h1><p class="muted">该工单不存在、已在本端删除，或者不属于当前账号。</p><p><a class="btn btn-primary" href="' . h(page_url('tickets')) . '">返回工单中心</a></p></div></div>';
     layout_footer();
     exit;
 }

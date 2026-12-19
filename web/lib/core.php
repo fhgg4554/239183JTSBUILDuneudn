@@ -9,7 +9,7 @@ if (!defined('JTS_ROOT')) {
 }
 require_once __DIR__ . '/store.php';
 
-define('JTS_WEB_VERSION', '1.1.5');
+define('JTS_WEB_VERSION', '1.1.6');
 /** 官网规范域名（不含末尾斜杠）；可在后台「站点信息」修改，用于 canonical / OG / sitemap 等对外地址 */
 define('JTS_DEFAULT_SITE_URL', 'https://build.bilibil.eu.cc');
 
@@ -1077,6 +1077,205 @@ function remove_task_file($task)
 }
 
 /* ------------------------------------------------------------------ */
+/* 双端独立删除（用户端 / 管理后台）                                       */
+/* 删除状态按端持久化：deleted_user / deleted_admin（时间戳，0/缺省=未删）   */
+/* 任一端删除后仅在该端列表不可见；两端均删除后才物理移除并清理关联资源。      */
+/* ------------------------------------------------------------------ */
+
+/** 指定端是否已删除该记录（$side: 'user' | 'admin'） */
+function row_deleted_on($row, $side)
+{
+    $key = $side === 'admin' ? 'deleted_admin' : 'deleted_user';
+    return is_array($row) && !empty($row[$key]);
+}
+
+/** 任务在指定端是否可见（未在本端删除） */
+function task_visible_on($task, $side)
+{
+    return is_array($task) && !row_deleted_on($task, $side);
+}
+
+/** 工单在指定端是否可见（未在本端删除） */
+function ticket_visible_on($ticket, $side)
+{
+    return is_array($ticket) && !row_deleted_on($ticket, $side);
+}
+
+/** 指定端可见的任务列表（保持原存储顺序，调用方按需 array_reverse） */
+function tasks_visible_on($side)
+{
+    $out = array();
+    foreach (tasks_all() as $t) {
+        if (task_visible_on($t, $side)) {
+            $out[] = $t;
+        }
+    }
+    return $out;
+}
+
+/** 指定端可见的工单列表（保持原存储顺序） */
+function tickets_visible_on($side)
+{
+    $out = array();
+    foreach (store_read('tickets', array()) as $t) {
+        if (ticket_visible_on($t, $side)) {
+            $out[] = $t;
+        }
+    }
+    return $out;
+}
+
+/** 按端查找可见任务（本端已删或不存在返回 null；其它端删除不影响本端可见） */
+function find_task_on($id, $side)
+{
+    $t = find_task($id);
+    return task_visible_on($t, $side) ? $t : null;
+}
+
+/** 按端查找可见工单（本端已删或不存在返回 null） */
+function find_ticket_on($id, $side)
+{
+    $ts = store_read('tickets', array());
+    $i = row_index($ts, $id);
+    if ($i < 0 || !ticket_visible_on($ts[$i], $side)) {
+        return null;
+    }
+    return $ts[$i];
+}
+
+/**
+ * 任务物理移除前的清理：活跃任务先释放机器人并退回已扣积分（避免扣费后无记录），
+ * 再删除上传文件与建筑预览。调用方须已保证两端均已删除该任务。
+ */
+function purge_task_record($task)
+{
+    $id = (int)$task['id'];
+    $active = in_array($task['status'], array('pending_parse', 'parsing', 'awaiting_confirm', 'queued', 'running'), true);
+    if ($active) {
+        if (!empty($task['bot_id'])) {
+            store_update('bots', array(), function ($bots) use ($id, $task) {
+                $i = row_index($bots, $task['bot_id']);
+                if ($i >= 0 && (int)$bots[$i]['current_task'] === $id) {
+                    $bots[$i]['current_task'] = 0;
+                }
+                return $bots;
+            });
+        }
+        if (empty($task['refunded']) && (int)$task['points_paid'] > 0) {
+            user_add_points((int)$task['user_id'], (int)$task['points_paid'], 'refund', '任务 #' . $id . ' 永久删除退回积分', 'task:' . $id);
+        }
+    }
+    remove_task_file($task);
+}
+
+/**
+ * 批量删除任务（端内独立软删除；两端都已删除时物理删除）
+ * @param array  $ids     任务 ID 列表
+ * @param string $side    'user' | 'admin'
+ * @param int    $ownerId 用户端传当前用户 ID（仅允许删除本人任务）；后台传 0
+ * @return array('deleted'=>int, 'purged'=>int, 'skipped'=>int)
+ */
+function tasks_bulk_delete($ids, $side, $ownerId = 0)
+{
+    $res = array('deleted' => 0, 'purged' => 0, 'skipped' => 0);
+    $ids = array_values(array_unique(array_filter(array_map('intval', (array)$ids), function ($v) { return $v > 0; })));
+    if (count($ids) === 0) {
+        return $res;
+    }
+    $selfKey = $side === 'admin' ? 'deleted_admin' : 'deleted_user';
+    $otherKey = $side === 'admin' ? 'deleted_user' : 'deleted_admin';
+    $now = time();
+    $purged = array();
+    store_update('tasks', array(), function ($tasks) use ($ids, $side, $ownerId, $selfKey, $otherKey, $now, &$res, &$purged) {
+        $keep = array();
+        foreach ($tasks as $t) {
+            $id = (int)$t['id'];
+            if (!in_array($id, $ids, true)) {
+                $keep[] = $t;
+                continue;
+            }
+            if ($side === 'user' && $ownerId > 0 && (int)$t['user_id'] !== (int)$ownerId) {
+                $res['skipped']++;
+                $keep[] = $t;
+                continue;
+            }
+            if (!empty($t[$selfKey])) {
+                if (!empty($t[$otherKey])) {
+                    $purged[] = $t;
+                    $res['purged']++;
+                } else {
+                    $res['skipped']++;
+                    $keep[] = $t;
+                }
+                continue;
+            }
+            if (!empty($t[$otherKey])) {
+                $purged[] = $t;
+                $res['purged']++;
+                continue;
+            }
+            $t[$selfKey] = $now;
+            $res['deleted']++;
+            $keep[] = $t;
+        }
+        return array_values($keep);
+    });
+    foreach ($purged as $t) {
+        purge_task_record($t);
+    }
+    return $res;
+}
+
+/**
+ * 批量删除工单（端内独立软删除；两端都已删除时物理删除）
+ * @return array('deleted'=>int, 'purged'=>int, 'skipped'=>int)
+ */
+function tickets_bulk_delete($ids, $side, $ownerId = 0)
+{
+    $res = array('deleted' => 0, 'purged' => 0, 'skipped' => 0);
+    $ids = array_values(array_unique(array_filter(array_map('intval', (array)$ids), function ($v) { return $v > 0; })));
+    if (count($ids) === 0) {
+        return $res;
+    }
+    $selfKey = $side === 'admin' ? 'deleted_admin' : 'deleted_user';
+    $otherKey = $side === 'admin' ? 'deleted_user' : 'deleted_admin';
+    $now = time();
+    store_update('tickets', array(), function ($ts) use ($ids, $side, $ownerId, $selfKey, $otherKey, $now, &$res) {
+        $keep = array();
+        foreach ($ts as $t) {
+            $id = (int)$t['id'];
+            if (!in_array($id, $ids, true)) {
+                $keep[] = $t;
+                continue;
+            }
+            if ($side === 'user' && $ownerId > 0 && (int)$t['user_id'] !== (int)$ownerId) {
+                $res['skipped']++;
+                $keep[] = $t;
+                continue;
+            }
+            if (!empty($t[$selfKey])) {
+                if (!empty($t[$otherKey])) {
+                    $res['purged']++;
+                } else {
+                    $res['skipped']++;
+                    $keep[] = $t;
+                }
+                continue;
+            }
+            if (!empty($t[$otherKey])) {
+                $res['purged']++;
+                continue;
+            }
+            $t[$selfKey] = $now;
+            $res['deleted']++;
+            $keep[] = $t;
+        }
+        return array_values($keep);
+    });
+    return $res;
+}
+
+/* ------------------------------------------------------------------ */
 /* 建筑预览存储（data/previews/<任务id>.json）                           */
 /* ------------------------------------------------------------------ */
 
@@ -1392,12 +1591,12 @@ function bot_state($bot)
     return worker_online() ? 'idle' : 'offline';
 }
 
-function bot_state_meta($state)
+function bot_state_meta($state, $forFront = false)
 {
     $map = array(
         'idle' => array('空闲', 'green'),
         'busy' => array('任务中', 'amber'),
-        'offline' => array('执行器离线', 'gray'),
+        'offline' => $forFront ? array('排队等待', 'gray') : array('执行器离线', 'gray'),
         'disabled' => array('已停用', 'red'),
     );
     return isset($map[$state]) ? $map[$state] : array($state, 'gray');

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JTS Build Web · 交互脚本 app.js（v1.1.3）
+   JTS Build Web · 交互脚本 app.js（v1.1.6）
    无第三方依赖；所有增强都在服务端渲染可用之后叠加，不阻塞关键操作。
    ========================================================================== */
 (function () {
@@ -133,18 +133,91 @@
     }
   }
 
-  /* ---------- Flash 提示自动消失 ---------- */
+  /* ---------- Flash 提示：统一固定在页面顶部，显示 10 秒后自动消失 ---------- */
+  var FLASH_TTL = 10000;
   function dismissFlash(el) {
     if (!el || el.classList.contains('is-hiding')) return;
     el.classList.add('is-hiding');
     setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 280);
   }
-  $all('#flash-stack .flash').forEach(function (el, i) {
-    setTimeout(function () { dismissFlash(el); }, 6500 + i * 400);
+  function flashStack() {
+    var stack = doc.getElementById('flash-stack');
+    if (!stack) {
+      stack = doc.createElement('div');
+      stack.className = 'flash-stack';
+      stack.id = 'flash-stack';
+      stack.setAttribute('role', 'status');
+      stack.setAttribute('aria-live', 'polite');
+      (doc.body || doc.documentElement).appendChild(stack);
+    }
+    return stack;
+  }
+  $all('.flash').forEach(function (el, i) {
+    // 隐藏的校验错误占位不参与页面提示管理
+    if (el.hasAttribute('hidden')) return;
+    // 页内提示（.inline-flash 等）统一收拢到顶部固定容器，位置一致且不会相互重叠
+    var stack = flashStack();
+    if (el.parentNode !== stack) stack.appendChild(el);
+    setTimeout(function () { dismissFlash(el); }, FLASH_TTL + i * 300);
   });
   doc.addEventListener('click', function (e) {
     var x = e.target && e.target.closest ? e.target.closest('.flash-x') : null;
     if (x) dismissFlash(x.closest('.flash'));
+  });
+
+  /* ---------- 列表批量勾选（导入任务 / 工单 批量删除） ---------- */
+  $all('form[data-bulk-form]').forEach(function (form) {
+    var allBox = form.querySelector('[data-check-all]');
+    var items = $all('[data-check-item]', form);
+    var countEl = form.querySelector('[data-check-count]');
+    var submitBtn = form.querySelector('[data-bulk-submit]');
+    function checkedItems() {
+      return items.filter(function (c) { return c.checked; });
+    }
+    function syncBulk() {
+      var n = checkedItems().length;
+      if (countEl) countEl.textContent = '已选 ' + n + ' 项';
+      if (submitBtn) submitBtn.disabled = n === 0;
+      if (allBox) {
+        allBox.checked = n > 0 && n === items.length;
+        allBox.indeterminate = n > 0 && n < items.length;
+      }
+      items.forEach(function (c) {
+        var tr = c.closest ? c.closest('tr') : null;
+        if (tr) tr.classList.toggle('row-selected', c.checked);
+      });
+    }
+    if (allBox) {
+      on(allBox, 'change', function () {
+        items.forEach(function (c) { c.checked = allBox.checked; });
+        syncBulk();
+      });
+    }
+    items.forEach(function (c) {
+      on(c, 'change', syncBulk);
+      var tr = c.closest ? c.closest('tr') : null;
+      if (tr) on(tr, 'click', function (e) {
+        if (e.target === c) return;
+        if (e.target && e.target.closest && e.target.closest('a, button, input, label, select, textarea')) return;
+        c.checked = !c.checked;
+        syncBulk();
+      });
+    });
+    on(form, 'submit', function (e) {
+      var n = checkedItems().length;
+      if (n === 0) {
+        e.preventDefault();
+        window.alert('请先勾选要删除的记录');
+        return false;
+      }
+      var tpl = form.getAttribute('data-bulk-confirm') || '确定删除选中的 {n} 条记录吗？';
+      if (!window.confirm(tpl.replace(/\{n\}/g, String(n)))) {
+        e.preventDefault();
+        return false;
+      }
+      return true;
+    });
+    syncBulk();
   });
 
   /* ---------- 表单：防重复提交（视觉锁定，不禁用按钮以保留其 name=value） ---------- */

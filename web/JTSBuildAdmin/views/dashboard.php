@@ -9,8 +9,8 @@ if (!defined('JTS_ROOT')) {
 admin_layout_header('控制台', 'admin');
 
 $users = users_all();
-$tasks = tasks_all();
-$tickets = tickets_all();
+$tasks = tasks_visible_on('admin');
+$tickets = tickets_visible_on('admin');
 $bots = bots_all();
 $codes = store_read('codes', array());
 $totalPoints = 0;

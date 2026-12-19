@@ -120,7 +120,7 @@ switch ($action) {
                     continue;
                 }
                 $tasks[$i]['status'] = 'parsing';
-                $tasks[$i]['message'] = '执行器正在解析';
+                $tasks[$i]['message'] = '正在解析';
                 $out['parse'][] = array(
                     'id' => (int)$t['id'],
                     'filename' => $t['orig_name'],

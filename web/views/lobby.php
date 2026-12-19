@@ -11,7 +11,6 @@ $pageTitle = '导入大厅';
 layout_header('导入大厅', 'lobby');
 $p = price_config();
 $bots = bots_all();
-$on = worker_online();
 $exts = allowed_exts();
 $maxMb = (int)setting('max_upload_mb', 200);
 $accept = array();
@@ -21,7 +20,7 @@ foreach ($exts as $e) {
 // 预填上次使用的服务器/坐标/机器人，省得重复填
 $pref = array('target' => '', 'x' => '0', 'y' => '0', 'z' => '0', 'bot_id' => 0);
 foreach (array_reverse(tasks_all()) as $t) {
-    if ((int)$t['user_id'] === (int)$u['id']) {
+    if ((int)$t['user_id'] === (int)$u['id'] && task_visible_on($t, 'user')) {
         $pref = array('target' => $t['target'], 'x' => $t['x'], 'y' => $t['y'], 'z' => $t['z'], 'bot_id' => (int)$t['bot_id']);
         break;
     }
@@ -39,7 +38,6 @@ if (count($post) > 0) {
     <p class="muted">上传后自动解析方块数、生成顶视平面图与 2.5D 预览；确认导入时才扣除积分。</p>
   </div>
   <div class="page-head-side">
-    <span class="status-pill <?php echo $on ? 'on' : 'off'; ?>"><span class="live-dot<?php echo $on ? ' on' : ''; ?>"></span><?php echo $on ? '执行器在线' : '执行器离线 · 可上传排队'; ?></span>
   </div>
 </div>
 
@@ -49,9 +47,6 @@ if (count($post) > 0) {
       <h2>建筑文件与导入设置</h2>
       <span class="muted small">支持 <?php echo h(implode(' / ', $exts)); ?>，单个文件最大 <?php echo $maxMb; ?> MB</span>
     </div>
-    <?php if (!$on) { ?>
-      <div class="flash flash-warn inline-flash"><span class="flash-ico">!</span><span class="flash-msg">机器人执行器当前离线：仍可上传和排队，执行器上线后会自动解析并执行导入。</span></div>
-    <?php } ?>
     <form method="post" action="<?php echo h(page_url('lobby')); ?>" enctype="multipart/form-data" class="form" id="upload-form" data-single-submit>
       <?php echo csrf_field(); ?>
       <input type="hidden" name="act" value="task_create">
@@ -107,7 +102,7 @@ if (count($post) > 0) {
           <div class="bot-pick">
             <?php foreach ($bots as $b) {
                 $st = bot_state($b);
-                $sm = bot_state_meta($st);
+                $sm = bot_state_meta($st, true);
                 $dis = ($st === 'busy' || $st === 'disabled');
                 $isChecked = ((int)$pref['bot_id'] === (int)$b['id'] && !$dis) || ((int)$pref['bot_id'] === 0 && $st === 'idle');
                 ?>
@@ -121,7 +116,7 @@ if (count($post) > 0) {
               </label>
             <?php } ?>
           </div>
-          <small class="hint">显示「空闲」的机器人可以立即执行；「执行器离线」表示机器人所在电脑此刻没运行 Worker，任务会排队等待。</small>
+          <small class="hint">显示「空闲」的机器人可以立即执行；其它状态表示暂时无法立即执行，任务会排队等待。</small>
         <?php } ?>
       </div>
 
@@ -156,7 +151,7 @@ if (count($post) > 0) {
     <div class="card preview-teaser anim-up" style="--d:200ms" data-reveal>
       <h2>上传后会发生什么？</h2>
       <ol class="mini-flow">
-        <li><b>解析方块数</b>：Worker 统计非空气方块、长宽高与格式</li>
+        <li><b>解析方块数</b>：自动统计非空气方块、长宽高与格式</li>
         <li><b>生成建筑预览</b>：顶视平面图 + 2.5D 柱状立体图</li>
         <li><b>确认导入</b>：核对费用与目标后扣除积分并排队</li>
       </ol>

@@ -29,7 +29,9 @@ function admin_handle_action()
         'admin_code_void'         => 'act_admin_code_void',
         'admin_task_requeue'      => 'act_admin_task_requeue',
         'admin_task_cancel'       => 'act_admin_task_cancel',
+        'admin_task_bulk_delete'  => 'act_admin_task_bulk_delete',
         'admin_ticket_reply'      => 'act_admin_ticket_reply',
+        'admin_ticket_bulk_delete' => 'act_admin_ticket_bulk_delete',
         'admin_settings_save'     => 'act_admin_settings_save',
         'admin_security_save'     => 'act_admin_security_save',
         'admin_mail_save'         => 'act_admin_mail_save',
@@ -151,33 +153,48 @@ function act_admin_user_reset()
 /* 机器人管理                                                           */
 /* ------------------------------------------------------------------ */
 
-/** 校验 cookie 文本里是否有 sauth_json 四要素（不联网） */
+/** 校验 cookie 文本里是否有 sauth_json 四要素（不联网）
+ *  支持：{"sdkuid":...} / {"sauth_json": {...}} / {"sauth_json": "{...}"} / key=value; 文本
+ *  返回 array('ok' => bool, 'error' => string)；error 为给管理员看的具体原因 */
 function validate_cookie_text($raw)
 {
-    $s = trim($raw);
+    $s = trim((string)$raw);
     if ($s === '') {
-        return array('ok' => false, 'error' => '内容为空');
+        return array('ok' => false, 'error' => '内容为空，请粘贴官方启动器 sauth_json');
     }
     $kv = array();
-    if (substr($s, 0, 1) === '{') {
+    $first = substr($s, 0, 1);
+    if ($first === '{' || $first === '[') {
         $m = json_decode($s, true);
         if (!is_array($m)) {
-            return array('ok' => false, 'error' => '不是合法 JSON');
+            $jm = function_exists('json_last_error_msg') ? json_last_error_msg() : 'JSON 解析失败';
+            return array('ok' => false, 'error' => '不是合法 JSON（' . $jm . '），请完整复制官方启动器 sauth_json，不要截断或多加引号');
         }
         if (isset($m['sauth_json'])) {
-            if (is_array($m['sauth_json'])) {
-                $m = $m['sauth_json'];
-            } elseif (is_string($m['sauth_json'])) {
-                $m2 = json_decode($m['sauth_json'], true);
-                if (is_array($m2)) {
-                    $m = $m2;
+            $inner = $m['sauth_json'];
+            if (is_string($inner)) {
+                $innerTrim = trim($inner);
+                if ($innerTrim === '') {
+                    return array('ok' => false, 'error' => 'sauth_json 字段为空');
                 }
+                $m2 = json_decode($innerTrim, true);
+                if (!is_array($m2)) {
+                    return array('ok' => false, 'error' => 'sauth_json 字段不是合法 JSON');
+                }
+                $m = $m2;
+            } elseif (is_array($inner)) {
+                $m = $inner;
+            } else {
+                return array('ok' => false, 'error' => 'sauth_json 字段格式不正确（应为对象或 JSON 字符串）');
             }
         }
         foreach ($m as $k => $v) {
             if (is_scalar($v)) {
-                $kv[strtolower($k)] = (string)$v;
+                $kv[strtolower(trim((string)$k))] = trim((string)$v);
             }
+        }
+        if (count($kv) === 0) {
+            return array('ok' => false, 'error' => 'JSON 中没有可用的字段（需要 sdkuid、sessionid、deviceid、udid）');
         }
     } else {
         foreach (preg_split('/[;&\r\n]+/', $s) as $part) {
@@ -186,8 +203,14 @@ function validate_cookie_text($raw)
                 continue;
             }
             $k = strtolower(trim(substr($part, 0, $eq)));
+            if ($k === '') {
+                continue;
+            }
             $v = trim(substr($part, $eq + 1));
             $kv[$k] = urldecode($v);
+        }
+        if (count($kv) === 0) {
+            return array('ok' => false, 'error' => '格式无法识别：需要官方启动器 sauth_json（JSON），或形如 sdkuid=...; sessionid=...; deviceid=...; udid=... 的 key=value 文本');
         }
     }
     $pick = function ($keys) use ($kv) {
@@ -199,22 +222,52 @@ function validate_cookie_text($raw)
         return '';
     };
     $miss = array();
-    if ($pick(array('sdkuid', 'sdk_uid', 'uid')) === '') {
-        $miss[] = 'sdkuid';
-    }
-    if ($pick(array('sessionid', 'session_id', 'mpay_token')) === '') {
-        $miss[] = 'sessionid';
-    }
-    if ($pick(array('deviceid', 'device_id')) === '') {
-        $miss[] = 'deviceid';
-    }
-    if ($pick(array('udid', 'device_udid')) === '') {
-        $miss[] = 'udid';
+    $vals = array(
+        'sdkuid' => $pick(array('sdkuid', 'sdk_uid', 'uid')),
+        'sessionid' => $pick(array('sessionid', 'session_id', 'mpay_token')),
+        'deviceid' => $pick(array('deviceid', 'device_id')),
+        'udid' => $pick(array('udid', 'device_udid')),
+    );
+    foreach ($vals as $name => $val) {
+        if ($val === '') {
+            $miss[] = $name;
+        }
     }
     if (count($miss) > 0) {
-        return array('ok' => false, 'error' => '缺少字段 ' . implode('/', $miss) . '（需要官方启动器 sauth_json）');
+        $have = array();
+        foreach ($vals as $name => $val) {
+            if ($val !== '') {
+                $have[] = $name;
+            }
+        }
+        $msg = '缺少字段 ' . implode('、', $miss) . '（需要官方启动器 sauth_json 的 sdkuid / sessionid / deviceid / udid）';
+        if (count($have) > 0) {
+            $msg .= '；已识别到：' . implode('、', $have);
+        }
+        return array('ok' => false, 'error' => $msg);
+    }
+    foreach ($vals as $name => $val) {
+        if (strlen($val) > 1024 || preg_match('/[\s"\'<>\\\\]/', $val)) {
+            return array('ok' => false, 'error' => '字段 ' . $name . ' 的值格式不正确（应为不含空格与引号的令牌字符串）');
+        }
     }
     return array('ok' => true, 'error' => '');
+}
+
+/** 判断一段凭据文本是否明显是 cookie / sauth_json（用于误粘贴到 user-token 框时自动识别） */
+function looks_like_cookie_text($raw)
+{
+    $s = ltrim((string)$raw);
+    if ($s === '') {
+        return false;
+    }
+    if (substr($s, 0, 1) === '{') {
+        return true;
+    }
+    if (stripos($s, 'sauth_json') !== false) {
+        return true;
+    }
+    return preg_match('/(^|[;&\s"\'{])(sdkuid|sdk_uid|sessionid|session_id|deviceid|device_id|udid|device_udid)\s*[=:]/i', $s) === 1;
 }
 
 /** 机器人保存：支持 user-token / cookie / 账号密码 三种凭据导入；编辑时留空的凭据字段保持原值 */
@@ -243,32 +296,38 @@ function act_admin_bot_save()
     $account = post_val('account');
     $password = post_val('password');
     $cookie = isset($_POST['cookie']) ? trim((string)$_POST['cookie']) : '';
+    $cookieFromOld = false;
     if ($old) {
         // 留空表示保持原值
         if ($uid === '') { $uid = (string)$old['uid']; }
         if ($token === '') { $token = (string)$old['token']; }
         if ($account === '') { $account = (string)$old['account']; }
         if ($password === '') { $password = (string)$old['password']; }
-        if ($cookie === '') { $cookie = (string)$old['cookie']; }
+        if ($cookie === '') { $cookie = (string)$old['cookie']; $cookieFromOld = true; }
     }
 
-    // 把「整个 sauth_json 粘进 token 框」的常见误操作自动识别成 cookie
+    // 把「整个 sauth_json / cookie 粘进 user-token 框」的常见误操作自动识别成 cookie
     $autoNote = '';
-    if ($method === 'token' && $uid === '' && $token !== '' && substr(ltrim($token), 0, 1) === '{') {
+    if ($method === 'token' && $token !== '' && looks_like_cookie_text($token)) {
         $method = 'cookie';
         $cookie = $token;
+        $cookieFromOld = false;
         $token = '';
-        $autoNote = '（检测到 JSON，已按 Cookie 方式保存）';
+        $uid = '';
+        $autoNote = '（检测到 JSON / Cookie 文本，已按 Cookie 方式保存）';
     }
     if ($method === 'cookie') {
         if ($cookie === '') {
-            flash('err', '请粘贴官方启动器 cookie（sauth_json）');
+            flash('err', '请粘贴官方启动器 cookie（sauth_json），格式不正确时无法' . ($id > 0 ? '保存' : '创建机器人'));
             redirect_to($back);
         }
-        $chk = validate_cookie_text($cookie);
-        if (!$chk['ok']) {
-            flash('err', 'Cookie 内容无效：' . $chk['error']);
-            redirect_to($back);
+        $needCheck = !$old || !$cookieFromOld || $method !== (string)$old['method'];
+        if ($needCheck) {
+            $chk = validate_cookie_text($cookie);
+            if (!$chk['ok']) {
+                flash('err', 'Cookie 格式不正确，已阻止' . ($id > 0 ? '保存' : '创建机器人') . '：' . $chk['error'] . '。请粘贴官方启动器完整 sauth_json（需包含 sdkuid、sessionid、deviceid、udid）。');
+                redirect_to($back);
+            }
         }
         $uid = '';
         $token = '';
@@ -498,7 +557,15 @@ function act_admin_task_requeue()
     $id = (int)post_val('id');
     $back = admin_url('admin_task', array('id' => $id));
     admin_guard($back);
-    $ok = update_task($id, function ($t) {
+    $t0 = find_task($id);
+    if (!$t0 || !task_visible_on($t0, 'admin')) {
+        flash('err', '任务不存在或已在管理端删除');
+        redirect_to(admin_url('admin_tasks'));
+    }
+    $ok = update_task($id, function ($t) use ($id) {
+        if ($t['id'] && !task_visible_on($t, 'admin')) {
+            return null;
+        }
         if ($t['status'] === 'parsing' || $t['status'] === 'pending_parse') {
             $t['status'] = 'pending_parse';
             $t['message'] = '管理员重新排队解析';
@@ -526,8 +593,8 @@ function act_admin_task_cancel()
     $back = admin_url('admin_task', array('id' => $id));
     admin_guard($back);
     $t = find_task($id);
-    if (!$t) {
-        flash('err', '任务不存在');
+    if (!$t || !task_visible_on($t, 'admin')) {
+        flash('err', '任务不存在或已在管理端删除');
         redirect_to(admin_url('admin_tasks'));
     }
     $allowed = array('pending_parse', 'parsing', 'awaiting_confirm', 'parse_failed', 'queued');
@@ -555,6 +622,32 @@ function act_admin_task_cancel()
     redirect_to($back);
 }
 
+/** 管理端批量删除任务（仅软删管理端；用户端已删的同一记录会物理移除并清理文件/预览） */
+function act_admin_task_bulk_delete()
+{
+    $st = post_val('back_status');
+    $statusMap = array('pending_parse', 'parsing', 'awaiting_confirm', 'queued', 'running', 'success', 'failed', 'parse_failed', 'cancelled');
+    if (!in_array($st, $statusMap, true)) {
+        $st = '';
+    }
+    $q = u_sub(post_val('back_q'), 0, 80);
+    $back = admin_url('admin_tasks', array('status' => $st, 'q' => $q));
+    admin_guard($back);
+    $ids = isset($_POST['ids']) && is_array($_POST['ids']) ? $_POST['ids'] : array();
+    $res = tasks_bulk_delete($ids, 'admin', 0);
+    $done = (int)$res['deleted'] + (int)$res['purged'];
+    if ($done <= 0) {
+        flash('warn', '请先勾选要删除的任务记录');
+    } else {
+        $msg = '已删除 ' . $done . ' 条任务记录';
+        if ((int)$res['purged'] > 0) {
+            $msg .= '（其中 ' . (int)$res['purged'] . ' 条用户端也已删除，已从系统永久移除并清理上传文件/预览）';
+        }
+        flash('ok', $msg);
+    }
+    redirect_to($back);
+}
+
 /* ------------------------------------------------------------------ */
 /* 工单管理                                                             */
 /* ------------------------------------------------------------------ */
@@ -567,8 +660,8 @@ function act_admin_ticket_reply()
     $text = post_text('content', 2000);
     $status = post_val('status', '');
     $t = find_ticket($id);
-    if (!$t) {
-        flash('err', '工单不存在');
+    if (!$t || !ticket_visible_on($t, 'admin')) {
+        flash('err', '工单不存在或已在管理端删除');
         redirect_to(admin_url('admin_tickets'));
     }
     if ($text === '' && !in_array($status, array('open', 'processing', 'closed'), true)) {
@@ -594,6 +687,30 @@ function act_admin_ticket_reply()
         return $ts;
     });
     flash('ok', '已处理并保存');
+    redirect_to($back);
+}
+
+/** 管理端批量删除工单（仅软删管理端；用户端已删的同一记录会物理移除） */
+function act_admin_ticket_bulk_delete()
+{
+    $st = post_val('back_status');
+    if (!in_array($st, array('open', 'processing', 'closed'), true)) {
+        $st = '';
+    }
+    $back = admin_url('admin_tickets', array('status' => $st));
+    admin_guard($back);
+    $ids = isset($_POST['ids']) && is_array($_POST['ids']) ? $_POST['ids'] : array();
+    $res = tickets_bulk_delete($ids, 'admin', 0);
+    $done = (int)$res['deleted'] + (int)$res['purged'];
+    if ($done <= 0) {
+        flash('warn', '请先勾选要删除的工单记录');
+    } else {
+        $msg = '已删除 ' . $done . ' 条工单记录';
+        if ((int)$res['purged'] > 0) {
+            $msg .= '（其中 ' . (int)$res['purged'] . ' 条用户端也已删除，已从系统永久移除）';
+        }
+        flash('ok', $msg);
+    }
     redirect_to($back);
 }
 

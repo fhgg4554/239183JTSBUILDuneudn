@@ -297,9 +297,9 @@ main#main > * { animation: jtsPageIn .5s var(--ease) both; }
 .status-pill.on { color: var(--accent); border-color: var(--g200); background: var(--g50); }
 .status-pill.off { color: var(--amber); border-color: #fde8bf; background: var(--amber-bg); }
 
-/* Flash 提示 */
-.flash-stack { position: fixed; top: 82px; right: 20px; z-index: 400; display: flex; flex-direction: column; gap: 10px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
-.flash-stack.inline-stack { position: static; width: 100%; margin-bottom: 18px; }
+/* Flash 提示（v1.1.6）：所有页面提示统一固定在页面顶部居中，显示 10 秒后自动消失 */
+.flash-stack { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 900; display: flex; flex-direction: column; align-items: stretch; gap: 10px; width: min(520px, calc(100vw - 32px)); pointer-events: none; }
+.flash-stack.inline-stack { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 900; width: min(520px, calc(100vw - 32px)); margin: 0; }
 .flash {
   display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px;
   font-size: 14px; font-weight: 600; line-height: 1.55; border: 1px solid transparent; pointer-events: auto;
@@ -307,6 +307,7 @@ main#main > * { animation: jtsPageIn .5s var(--ease) both; }
   animation: jtsSlideIn .4s var(--ease) both;
 }
 .flash-stack:not(.inline-stack) .flash { background: #fff; }
+.flash-stack .flash { width: 100%; }
 .flash.is-hiding { animation: jtsSlideOut .26s var(--ease) forwards; }
 .flash-ico { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-content: center; font-size: 13px; font-weight: 800; color: #fff; margin-top: 1px; }
 .flash-msg { flex: 1; word-break: break-word; }
@@ -318,7 +319,16 @@ main#main > * { animation: jtsPageIn .5s var(--ease) both; }
 .flash-err .flash-ico { background: var(--red); }
 .flash-x { flex: none; border: 0; background: transparent; color: inherit; opacity: .55; font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
 .flash-x:hover { opacity: 1; background: rgba(0, 0, 0, .05); }
-.inline-flash { margin: 0 0 16px; box-shadow: none; animation: jtsFadeIn .3s var(--ease) both; }
+/* 页内提示（.inline-flash）同样固定到顶部居中，由 app.js 收拢进 #flash-stack 统一管理 */
+.inline-flash { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 890; width: min(520px, calc(100vw - 32px)); margin: 0; box-shadow: 0 18px 40px -20px rgba(15, 61, 40, .35); animation: jtsFadeIn .3s var(--ease) both; }
+.flash-stack .inline-flash { position: static; top: auto; left: auto; right: auto; transform: none; width: 100%; margin: 0; }
+/* 批量勾选工具栏（v1.1.6） */
+.bulk-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--g50); }
+.bulk-bar .btn[disabled] { opacity: .45; cursor: not-allowed; }
+.col-check { width: 36px; text-align: center; padding-left: 6px !important; padding-right: 6px !important; }
+.col-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--g600); cursor: pointer; vertical-align: middle; }
+.table tbody tr.row-selected { background: rgba(34, 197, 94, .08); }
+.field-error { background: var(--red-bg); border: 1px solid #fecaca; color: #991b1b; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; font-weight: 600; line-height: 1.55; margin: 0 0 12px; word-break: break-word; }
 .error-box { background: var(--red-bg); border: 1px solid #fecaca; color: #991b1b; border-radius: 10px; padding: 10px 12px; font-size: 13.5px; }
 .note-box { background: var(--g50); border: 1px dashed var(--line); border-radius: 12px; padding: 12px 14px; font-size: 13px; color: var(--text); margin: 14px 0; }
 .note-box b { color: var(--ink); }
@@ -866,7 +876,8 @@ body.is-landing main#main > * { animation: none; }
   .captcha-row { flex-direction: column; }
   .captcha-box { width: 100%; height: auto; }
   .captcha-box img { width: 100%; height: 48px; }
-  .flash-stack { top: 74px; right: 12px; left: 12px; width: auto; }
+  .flash-stack { top: 12px; left: 12px; right: 12px; width: auto; transform: none; }
+  .inline-flash { top: 12px; left: 12px; right: 12px; width: auto; transform: none; }
   .preview-toolbar { padding: 9px; }
   .pv-actions { margin-left: 0; }
   .result-card { align-items: flex-start; }

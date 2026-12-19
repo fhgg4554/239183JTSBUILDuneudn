@@ -76,7 +76,7 @@ $method = $edit ? $edit['method'] : 'token';
       <h2><?php echo $edit ? '编辑机器人 #' . (int)$edit['id'] : '添加机器人'; ?></h2>
       <?php if ($edit) { ?><a class="more" href="<?php echo h(admin_url('admin_bots')); ?>">+ 改为新增</a><?php } ?>
     </div>
-    <form method="post" action="<?php echo h(admin_url('admin_bots')); ?>" class="form" data-single-submit>
+    <form method="post" action="<?php echo h(admin_url('admin_bots')); ?>" class="form" data-single-submit data-bot-form>
       <?php echo csrf_field(); ?>
       <input type="hidden" name="act" value="admin_bot_save">
       <input type="hidden" name="id" value="<?php echo $edit ? (int)$edit['id'] : 0; ?>">
@@ -116,7 +116,8 @@ $method = $edit ? $edit['method'] : 'token';
       <div class="method-group" data-method-group="cookie">
         <label class="field">
           <span>Cookie / sauth_json <em class="req">*</em></span>
-          <textarea name="cookie" rows="4" autocomplete="off" placeholder='粘贴官方启动器 sauth_json（JSON 或 key=value; 文本，需包含 sdkuid / sessionid / deviceid / udid）'><?php echo $edit && $edit['method'] === 'cookie' ? h($edit['cookie']) : ''; ?></textarea>
+          <textarea name="cookie" rows="4" autocomplete="off" spellcheck="false" data-cookie-input data-cookie-edit="<?php echo $edit && $edit['method'] === 'cookie' ? '1' : '0'; ?>" placeholder='粘贴官方启动器 sauth_json（JSON 或 key=value; 文本，需包含 sdkuid / sessionid / deviceid / udid）'><?php echo $edit && $edit['method'] === 'cookie' ? h($edit['cookie']) : ''; ?></textarea>
+          <small class="hint">格式不正确时会阻止创建并给出具体原因；编辑时留空表示保持原 Cookie 不变。</small>
         </label>
       </div>
 
@@ -133,13 +134,14 @@ $method = $edit ? $edit['method'] : 'token';
         </div>
       </div>
 
+      <div class="field-error" data-cookie-error hidden></div>
       <button class="btn btn-primary btn-block" type="submit"><?php echo $edit ? '保存修改' : '添加机器人'; ?></button>
     </form>
     <div class="note-box mt-16">
       <b>凭据格式说明</b>
       <ul class="tips">
         <li><b>user-token：</b>同时填写 UID 与 user-token。</li>
-        <li><b>Cookie：</b>需要官方启动器 sauth_json 四要素：sdkuid / sessionid / deviceid / udid；把整段 JSON 粘进 user-token 框也会被自动识别为 Cookie。</li>
+        <li><b>Cookie：</b>需要官方启动器 sauth_json 四要素：sdkuid / sessionid / deviceid / udid；支持完整 JSON、<code>{"sauth_json": {...}}</code> 包装或 <code>key=value; ...</code> 文本。格式不正确时会被阻止创建并提示缺少的字段；把整段 JSON 粘进 user-token 框也会被自动识别为 Cookie 并校验。</li>
         <li><b>账号密码：</b>同时填写账号与密码，由机器人自动登录。</li>
       </ul>
     </div>

@@ -12,7 +12,7 @@ layout_header('首页', 'home');
 
 $myTasks = array();
 foreach (tasks_all() as $t) {
-    if ((int)$t['user_id'] === (int)$u['id']) {
+    if ((int)$t['user_id'] === (int)$u['id'] && task_visible_on($t, 'user')) {
         $myTasks[] = $t;
     }
 }
@@ -28,7 +28,6 @@ foreach ($myTasks as $t) {
     }
 }
 $recent = array_slice($myTasks, 0, 5);
-$on = worker_online();
 $p = price_config();
 $ann = trim((string)setting('announcement', ''));
 ?>
@@ -64,10 +63,10 @@ $ann = trim((string)setting('announcement', ''));
     <span class="stat-ico">⇪</span>
   </div>
   <div class="card stat-card" data-reveal style="--d:120ms">
-    <div class="stat-label">机器人执行器</div>
-    <div class="stat-value"><?php echo $on ? '在线' : '离线'; ?></div>
-    <div class="stat-sub"><?php echo $on ? '可以接单，解析与导入会自动进行' : '当前离线：任务会排队，执行器上线后自动处理'; ?></div>
-    <span class="stat-pulse <?php echo $on ? 'on' : ''; ?>"></span>
+    <div class="stat-label">待办事项</div>
+    <div class="stat-value"><?php echo count($recent); ?></div>
+    <div class="stat-sub">最近导入记录已同步到「我的导入」，可随时查看进度或提交工单</div>
+    <span class="stat-ico">☰</span>
   </div>
   <div class="card stat-card stat-cta" data-reveal style="--d:180ms">
     <div class="stat-label">当前计费规则</div>

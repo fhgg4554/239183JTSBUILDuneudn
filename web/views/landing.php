@@ -206,7 +206,7 @@ layout_header($pageTitle, 'landing', array('landing' => true));
         <span class="trust-item"><i>✓</i>邮箱验证注册</span>
         <span class="trust-item"><i>✓</i>确认后才扣积分</span>
         <span class="trust-item"><i>✓</i>失败自动退款</span>
-        <span class="trust-item"><i>✓</i>云端 Worker 唤醒</span>
+        <span class="trust-item"><i>✓</i>自动排队处理</span>
       </div>
     </div>
 
@@ -273,8 +273,8 @@ layout_header($pageTitle, 'landing', array('landing' => true));
     </article>
     <article class="feature-card" data-reveal style="--d:300ms">
       <div class="fc-ico ico-6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2.2"/></svg></div>
-      <h3>云端 Worker 唤醒</h3>
-      <p>对接 GitHub Actions：上传或确认任务时自动触发云端执行器，空闲时休眠、有任务秒级唤醒；也支持本机 / 自有服务器常驻 Worker。</p>
+      <h3>云端自动处理</h3>
+      <p>上传或确认任务后自动进入处理队列，空闲时休眠、有任务秒级唤醒；也支持本机 / 自有服务器常驻处理。</p>
     </article>
   </div>
 </section>
@@ -299,7 +299,7 @@ layout_header($pageTitle, 'landing', array('landing' => true));
       <div class="fs-num">02</div>
       <div class="fs-body">
         <h3>自动解析 + 生成预览</h3>
-        <p>Worker 执行 <code>jtsbuild count</code> 统计方块数，并生成顶视平面图与 2.5D 立体预览回传平台。</p>
+        <p>平台自动调用 <code>jtsbuild count</code> 统计方块数，并生成顶视平面图与 2.5D 立体预览回传页面。</p>
         <div class="fs-tags"><span>方块数</span><span>尺寸</span><span>配色图例</span></div>
       </div>
     </div>
@@ -315,8 +315,8 @@ layout_header($pageTitle, 'landing', array('landing' => true));
       <div class="fs-num">04</div>
       <div class="fs-body">
         <h3>机器人进服完成导入</h3>
-        <p>实时进度条与运行日志可查；失败或取消自动退还积分，完成后可继续导入下一个建筑。</p>
-        <div class="fs-tags"><span>实时进度</span><span>失败退款</span><span>运行日志</span></div>
+        <p>实时进度条可查；失败或取消自动退还积分，完成后可继续导入下一个建筑。</p>
+        <div class="fs-tags"><span>实时进度</span><span>失败退款</span><span>工单支持</span></div>
       </div>
     </div>
   </div>
@@ -412,15 +412,15 @@ layout_header($pageTitle, 'landing', array('landing' => true));
     </details>
     <details class="faq-item" data-reveal>
       <summary>建筑预览是什么时候生成的？<span class="faq-ico"></span></summary>
-      <div class="faq-body">解析阶段由云端 Worker 调用 <code>jtsbuild count -json -preview 96</code> 生成，随解析结果一起回传并保存在平台。任务详情页会自动加载预览，支持平面图、2.5D 立体图、朝向旋转与高度层筛选。</div>
+      <div class="faq-body">解析阶段由平台调用 <code>jtsbuild count -json -preview 96</code> 生成，随解析结果一起回传并保存在平台。任务详情页会自动加载预览，支持平面图、2.5D 立体图、朝向旋转与高度层筛选。</div>
     </details>
     <details class="faq-item" data-reveal>
       <summary>为什么要邮箱验证？<span class="faq-ico"></span></summary>
       <div class="faq-body">为了防止批量注册和滥用，注册必须绑定邮箱并填写 6 位邮箱验证码；发送验证码前还需要完成图形人机验证。邮箱验证码 10 分钟内有效且只能使用一次。邮件服务由管理员在后台配置。</div>
     </details>
     <details class="faq-item" data-reveal>
-      <summary>执行器离线时怎么办？<span class="faq-ico"></span></summary>
-      <div class="faq-body">仍然可以正常上传与排队，页面会提示「执行器离线」。管理员开启 GitHub Actions 自动唤醒后，上传或确认任务会自动触发云端 Worker；执行器上线后队列中的任务会自动继续解析与导入。</div>
+      <summary>任务一直排队中怎么办？<span class="faq-ico"></span></summary>
+      <div class="faq-body">仍然可以正常上传与排队，平台会自动调度解析与导入；若任务长时间没有进展，请在工单中心提交工单并附上任务编号，管理员会尽快处理。</div>
     </details>
   </div>
 </section>

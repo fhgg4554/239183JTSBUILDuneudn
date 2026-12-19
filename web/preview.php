@@ -25,7 +25,8 @@ if (!$u) {
 }
 $id = (int)(isset($_GET['id']) ? $_GET['id'] : 0);
 $t = find_task($id);
-if (!$t || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
+$visible = is_admin() ? task_visible_on($t, 'admin') : task_visible_on($t, 'user');
+if (!$t || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin()) || !$visible) {
     json_out(array('ok' => false, 'error' => '任务不存在'), 404);
 }
 $d = preview_load($id);
