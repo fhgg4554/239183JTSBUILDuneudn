@@ -1,6 +1,6 @@
 <?php
 /**
- * JTS Build Web —— 核心函数库（v1.1.1）
+ * JTS Build Web —— 核心函数库（v1.1.2）
  * 兼容 PHP 7.0+；关键操作全部服务端渲染 + 表单 POST。
  */
 if (!defined('JTS_ROOT')) {
@@ -9,7 +9,7 @@ if (!defined('JTS_ROOT')) {
 }
 require_once __DIR__ . '/store.php';
 
-define('JTS_WEB_VERSION', '1.1.1');
+define('JTS_WEB_VERSION', '1.1.2');
 /** 官网规范域名（不含末尾斜杠）；可在后台「站点信息」修改，用于 canonical / OG / sitemap 等对外地址 */
 define('JTS_DEFAULT_SITE_URL', 'https://build.bilibil.eu.cc');
 
@@ -911,7 +911,7 @@ function price_breakdown($blocks, $p = null)
 /* ------------------------------------------------------------------ */
 
 /**
- * 校验服务器标识：租赁服 #8 位数字；联机大厅 @6 位数字房间号
+ * 校验服务器标识：租赁服 #8 位数字；联机大厅 @3～10 位数字房间号（网易房间号长度不固定）
  * @return array array('ok'=>bool, 'mode'=>'rental'|'lobby', 'code'=>string, 'error'=>string)
  */
 function validate_target($raw)
@@ -919,7 +919,7 @@ function validate_target($raw)
     $raw = trim((string)$raw);
     $out = array('ok' => false, 'mode' => 'rental', 'code' => '', 'error' => '');
     if ($raw === '') {
-        $out['error'] = '请填写服务器：租赁服写 #8位服号，联机大厅写 @6位房间号';
+        $out['error'] = '请填写服务器：租赁服写 #8位服号，联机大厅写 @3～10位房间号';
         return $out;
     }
     if (u_len($raw) > 24) {
@@ -937,8 +937,8 @@ function validate_target($raw)
             $out['error'] = '联机大厅房间号不能包含空格';
             return $out;
         }
-        if (!preg_match('/^\d{6}$/', $code)) {
-            $out['error'] = '联机大厅房间号必须是 6 位数字（例如 @123456）';
+        if (!preg_match('/^\d{3,10}$/', $code)) {
+            $out['error'] = '联机大厅房间号必须是 3～10 位数字（例如 @123456）';
             return $out;
         }
         $out['ok'] = true;
@@ -963,7 +963,7 @@ function validate_target($raw)
         $out['code'] = $raw;
         return $out;
     }
-    $out['error'] = '无法识别的服务器：租赁服写 #8位服号，联机大厅写 @6位房间号';
+    $out['error'] = '无法识别的服务器：租赁服写 #8位服号，联机大厅写 @3～10位房间号';
     return $out;
 }
 

@@ -4,7 +4,7 @@
 
 本仓库同时是**云托管部署源**（`web/`）与**GitHub Actions 版 Worker**（`.github/workflows/worker.yml`）的载体：**不需要常开的电脑，也不需要 SSH**。
 
-> **当前版本 v1.1.1（Worker 1.1.2）**：白绿简洁官网 + 介绍首页（`landing`）、**6 位数字联机大厅房间号**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP 或用私有 `data/smtp.json` 接入）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流；v1.1.1 新增**全站浅色 / 深色主题切换**、**统一主入口导航与账户菜单**、修复页脚 Logo 变形、版本号统一 `web V1.1.1`、官网域名统一为 `https://build.bilibil.eu.cc/`。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
+> **当前版本 v1.1.2（Worker 1.1.2）**：白绿简洁官网 + 介绍首页（`landing`）、**3～10 位数字联机大厅房间号（网易分配，长度不固定，常见 5～6 位且每次建房可能变化）**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP 或用私有 `data/smtp.json` 接入）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流；v1.1.1 新增**全站浅色 / 深色主题切换**、**统一主入口导航与账户菜单**、修复页脚 Logo 变形、官网域名统一为 `https://build.bilibil.eu.cc/`；v1.1.2 将联机大厅房间号校验放宽为 **`@` + 3～10 位数字**（网页 `validate_target` 与导入器 `parseTarget`/`LobbyEnter` 同步），版本号统一 `web V1.1.2`。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
 
 ## 组件
 
@@ -128,7 +128,7 @@ go build -o ..\bin\jtsworker.exe .\cmd\jtsworker
 - 全站 POST 动作带 CSRF + **一次性表单令牌 `_ft`**（提交一次即作废，防重复提交/重放）；注册、发验证码、上传、确认导入、兑换、改密等均有频率限制。
 - 注册：邮箱验证码（6 位、SHA-256 存储、默认 10 分钟有效、一次性、错 5 次作废）+ Gregwar/Captcha 图形验证码（发送验证码前必须通过）；登录连续失败达到阈值要求图形验证码、超过上限临时锁定 15 分钟。
 - 会话：HttpOnly + SameSite=Lax Cookie、UA 指纹绑定、2 小时空闲超时、登录/注册/退出重建会话 ID；响应带 nosniff / X-Frame-Options / Referrer-Policy / CSP。
-- 联机大厅房间号只接受 `@` + 6 位数字（导入器 `parseTarget` 与网页 `validate_target` 一致）；租赁服为 `#` + 8 位数字。
+- 联机大厅房间号接受 `@` + 3～10 位数字（网易房间号长度不固定、每次建房可能变化；导入器 `parseTarget`/`isLobbyCode`/`isLobbyRoomCode` 与网页 `validate_target` 一致）；租赁服为 `#` + 8 位数字。
 - 官网对外地址统一为 `https://build.bilibil.eu.cc/`：模板输出 `canonical` / `og:url`、`robots.txt`、`sitemap.xml` 均使用该域名（后台可改 `site_url`）；如更换域名请同步更新后台「官网域名」与仓库 Variables `JTS_API`。
 
 更多细节见 [`docs/使用说明.md`](docs/使用说明.md)。

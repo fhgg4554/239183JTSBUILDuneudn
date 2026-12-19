@@ -148,7 +148,7 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
       <label class="field">
         <span>目标服务器</span>
         <input type="text" name="target" value="<?php echo h($t['target']); ?>" required maxlength="24">
-        <small class="hint"># 后接 8 位租赁服号；@ 后接联机大厅 6 位数字房间号（例如 <code>@123456</code>）</small>
+        <small class="hint"># 后接 8 位租赁服号；@ 后接联机大厅 3～10 位数字房间号（例如 <code>@12345</code>、<code>@123456</code>）</small>
       </label>
       <label class="field">
         <span>密码（没密码留空）</span>

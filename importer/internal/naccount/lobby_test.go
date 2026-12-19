@@ -98,7 +98,7 @@ func TestLobbyEnterNineteenDigit(t *testing.T) {
 	}
 }
 
-// TestLobbyEnterSearchAndCMCC 6 位房间号先搜索（19 位真实 room_id 用 JSON 数字返回，验证精度不丢），
+// TestLobbyEnterSearchAndCMCC 3～10 位房间号先搜索（19 位真实 room_id 用 JSON 数字返回，验证精度不丢），
 // 且只有移动线路时降级到 cmcc_server_*
 func TestLobbyEnterSearchAndCMCC(t *testing.T) {
 	const searchedRoomID = "4619956744566574403"
@@ -108,7 +108,7 @@ func TestLobbyEnterSearchAndCMCC(t *testing.T) {
 		switch r.URL.Path {
 		case "/online-lobby-room/query/search-by-name-v2":
 			if !strings.Contains(body, `"keyword":"123456"`) {
-				t.Errorf("搜索关键词不对（应为 6 位房间号）: %s", body)
+				t.Errorf("搜索关键词不对（应为输入的房间号）: %s", body)
 			}
 			// room_id 故意写成 JSON 数字（19 位），经过 float64 会被四舍五入
 			fmt.Fprintf(w, `{"code":0,"entities":[{"room_id":%s,"name":"我的建筑房"}]}`, searchedRoomID)
@@ -141,16 +141,51 @@ func TestLobbyEnterSearchAndCMCC(t *testing.T) {
 	}
 }
 
-// TestLobbyEnterRoomCodeRule 房间号必须是 6 位数字（19 位真实 room_id 仅内部/兼容直通）
+// TestLobbyEnterRoomCodeRule 房间号必须是 3～10 位数字（19 位真实 room_id 仅内部/兼容直通）
 func TestLobbyEnterRoomCodeRule(t *testing.T) {
 	withLobbyServer(t, func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("非法房间号不应发出任何网关请求: %s", r.URL.Path)
 		http.NotFound(w, r)
 	})
-	for _, bad := range []string{"", "12345", "1234567", "12345a", "我的建筑房", "4619956744"} {
+	for _, bad := range []string{"", "1", "12", "12345678901", "12345a", "我的建筑房", "12 345"} {
 		if _, err := LobbyEnter(bad, "10001", "tok", ""); err == nil {
 			t.Errorf("LobbyEnter(%q) 应返回错误", bad)
 		}
+	}
+}
+
+// TestLobbyEnterFiveDigitCode 5 位房间号（实测常见）应走搜索解析流程
+func TestLobbyEnterFiveDigitCode(t *testing.T) {
+	const searchedRoomID = "4619956744566574404"
+	withLobbyServer(t, func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		switch r.URL.Path {
+		case "/online-lobby-room/query/search-by-name-v2":
+			if !strings.Contains(body, `"keyword":"12345"`) {
+				t.Errorf("搜索关键词应为 5 位房间号 12345: %s", body)
+			}
+			fmt.Fprintf(w, `{"code":0,"entities":[{"room_id":%s,"name":"五位数房"}]}`, searchedRoomID)
+		case "/online-lobby-room/get":
+			if !strings.Contains(body, searchedRoomID) {
+				t.Errorf("get 没拿到精确房间号: %s", body)
+			}
+			fmt.Fprint(w, `{"code":0,"entity":{"res_id":"","room_name":"五位数房"}}`)
+		case "/online-lobby-room-enter/":
+			fmt.Fprint(w, `{"code":0}`)
+		case "/online-lobby-game-enter":
+			fmt.Fprint(w, `{"code":0,"entity":{"server_host":"10.0.0.2","server_port":19135}}`)
+		default:
+			t.Errorf("意外的接口调用: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+	res, err := LobbyEnter("12345", "10001", "tok", "")
+	if err != nil {
+		t.Fatalf("LobbyEnter 5 位房间号失败: %v", err)
+	}
+	if res.RoomID != searchedRoomID {
+		t.Errorf("RoomID = %q，期望 %q", res.RoomID, searchedRoomID)
 	}
 }
 

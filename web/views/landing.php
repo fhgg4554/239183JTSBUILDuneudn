@@ -194,7 +194,7 @@ layout_header($pageTitle, 'landing', array('landing' => true));
     <div class="hero-copy">
       <div class="hero-badge anim-up"><span class="live-dot<?php echo $on ? ' on' : ''; ?>"></span>网易我的世界 · 建筑导入云平台 <b>web V<?php echo h(JTS_WEB_VERSION); ?></b></div>
       <h1 class="hero-title anim-up" style="--d:60ms">把你的建筑作品<br><span class="grad-text">一键导入</span>我的世界</h1>
-      <p class="hero-sub anim-up" style="--d:120ms">上传 <code>.bdx</code> / <code>.schematic</code> / <code>.mcworld</code> 等建筑文件，平台自动解析方块数、生成可交互的建筑预览，再由机器人自动进服完成导入——租赁服与联机大厅（<b>6 位房间号</b>）都支持。</p>
+      <p class="hero-sub anim-up" style="--d:120ms">上传 <code>.bdx</code> / <code>.schematic</code> / <code>.mcworld</code> 等建筑文件，平台自动解析方块数、生成可交互的建筑预览，再由机器人自动进服完成导入——租赁服与联机大厅（<b>@ 加 3～10 位房间号</b>）都支持。</p>
       <div class="hero-cta anim-up" style="--d:180ms">
         <a class="btn btn-primary btn-lg btn-glow" href="<?php echo h(page_url('register')); ?>">免费注册，开始导入 <span class="arrow">→</span></a>
         <a class="btn btn-ghost btn-lg" href="#preview">查看建筑预览演示</a>
@@ -221,7 +221,7 @@ layout_header($pageTitle, 'landing', array('landing' => true));
             <div class="mock-step done"><span class="ms-dot"></span><div><b>上传建筑文件</b><small>map.bdx · 2.4 MB</small></div></div>
             <div class="mock-step done"><span class="ms-dot"></span><div><b>解析方块数 & 生成预览</b><small>2.5D 立体缩略图已就绪</small></div></div>
             <div class="mock-step active"><span class="ms-dot"></span><div><b>确认导入并扣除积分</b><small>按方块数阶梯计费</small></div></div>
-            <div class="mock-step"><span class="ms-dot"></span><div><b>机器人自动进服导入</b><small>租赁服 #服号 / 联机大厅 @6位房间号</small></div></div>
+            <div class="mock-step"><span class="ms-dot"></span><div><b>机器人自动进服导入</b><small>租赁服 #服号 / 联机大厅 @房间号</small></div></div>
           </div>
         </div>
       </div>
@@ -229,7 +229,7 @@ layout_header($pageTitle, 'landing', array('landing' => true));
   </div>
   <div class="hero-stats anim-up" style="--d:300ms">
     <div class="hstat"><b>8+</b><span>种建筑格式</span></div>
-    <div class="hstat"><b>6 位</b><span>联机大厅房间号</span></div>
+    <div class="hstat"><b>3～10 位</b><span>联机大厅房间号</span></div>
     <div class="hstat"><b>2.5D</b><span>建筑立体预览</span></div>
     <div class="hstat"><b>≤ 1s</b><span>页面丝滑切换</span></div>
   </div>
@@ -399,7 +399,7 @@ layout_header($pageTitle, 'landing', array('landing' => true));
     </details>
     <details class="faq-item" data-reveal>
       <summary>联机大厅的房间号怎么填？<span class="faq-ico"></span></summary>
-      <div class="faq-body">联机大厅房间号已统一为 <b>6 位数字</b>，填写时在前面加 <code>@</code>，例如 <code>@123456</code>；租赁服则写 <code>#</code> 加 8 位服号，例如 <code>#10000000</code>。其它格式会在提交前被拦截并给出提示。</div>
+      <div class="faq-body">联机大厅房间号由网易分配，<b>长度不固定（3～10 位数字，常见 5～6 位），每次重新建房可能变化</b>；填写时在前面加 <code>@</code>，例如 <code>@12345</code> 或 <code>@123456</code>，提交时按当时游戏里显示的房间号填写即可。租赁服写 <code>#</code> 加 8 位服号，例如 <code>#10000000</code>。少于 3 位、超过 10 位或含非数字字符会在提交前被拦截并提示。</div>
     </details>
     <details class="faq-item" data-reveal>
       <summary>积分怎么获得？怎么扣费？<span class="faq-ico"></span></summary>

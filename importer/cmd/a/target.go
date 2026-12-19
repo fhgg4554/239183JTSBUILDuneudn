@@ -17,7 +17,7 @@ const (
 //
 //	#10000000        租赁服（# 后必须是 8 位数字）
 //	10000000         租赁服（兼容旧用法：不带前缀的 8 位数字）
-//	@123456          联机大厅（@ 后必须是 6 位数字房间号，进房时由大厅检索接口解析出真实 room_id）
+//	@123456          联机大厅（@ 后必须是 3～10 位数字房间号，进房时由大厅检索接口解析出真实 room_id）
 func parseTarget(s string) (targetMode, string, error) {
 	raw := strings.TrimSpace(s)
 	if raw == "" {
@@ -33,7 +33,7 @@ func parseTarget(s string) (targetMode, string, error) {
 			return targetLobby, "", fmt.Errorf("联机大厅房间号不能包含空格：%q", code)
 		}
 		if !isLobbyCode(code) {
-			return targetLobby, "", fmt.Errorf("联机大厅房间号 %q 不是 6 位数字（写法：@123456）", code)
+			return targetLobby, "", fmt.Errorf("联机大厅房间号 %q 不是 3～10 位数字（写法：@123456）", code)
 		}
 		return targetLobby, code, nil
 	case '#':
@@ -49,16 +49,17 @@ func parseTarget(s string) (targetMode, string, error) {
 	if isServerCode(raw) {
 		return targetRental, raw, nil
 	}
-	return targetRental, "", fmt.Errorf("无法识别的服务器 %q：租赁服写 #8位服号，联机大厅写 @6位房间号", raw)
+	return targetRental, "", fmt.Errorf("无法识别的服务器 %q：租赁服写 #8位服号，联机大厅写 @3～10位房间号", raw)
 }
 
-// isLobbyCode 联机大厅房间号：必须是 6 位十进制数字
+// isLobbyCode 联机大厅房间号：3～10 位十进制数字（网易大厅房间号长度不固定，
+// 实测常见 5～6 位，且每次新建房间可能变化；不短于 3 位、不长于 10 位）。
 func isLobbyCode(s string) bool {
-	if len(s) != 6 {
+	if len(s) < 3 || len(s) > 10 {
 		return false
 	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
 	}

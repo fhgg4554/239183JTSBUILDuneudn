@@ -40,7 +40,7 @@ $cats = array('导入问题', '积分充值', '机器人故障', '功能建议',
     </div>
     <label class="field">
       <span>问题详情</span>
-      <textarea name="content" rows="7" required minlength="5" maxlength="4000" placeholder="请描述：导入任务编号、目标服务器（#服号 / @6位房间号）、出现的报错、已尝试的操作等"></textarea>
+      <textarea name="content" rows="7" required minlength="5" maxlength="4000" placeholder="请描述：导入任务编号、目标服务器（#服号 / @房间号）、出现的报错、已尝试的操作等"></textarea>
     </label>
     <button class="btn btn-primary btn-lg btn-glow" type="submit">提交工单 <span class="arrow">→</span></button>
   </form>

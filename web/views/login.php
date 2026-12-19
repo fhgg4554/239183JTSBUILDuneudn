@@ -72,7 +72,7 @@ layout_header('登录', 'login');
         <li>选择机器人与目标服务器，确认后扣除积分</li>
         <li>机器人自动进服完成导入，失败自动退款</li>
       </ol>
-      <div class="auth-side-foot">联机大厅房间号为 <b>6 位数字</b>（如 <code>@123456</code>），租赁服为 <code>#</code> + 8 位服号。</div>
+      <div class="auth-side-foot">联机大厅房间号为 <b>3～10 位数字</b>（如 <code>@12345</code>、<code>@123456</code>），租赁服为 <code>#</code> + 8 位服号。</div>
     </div>
   </aside>
 </div>

@@ -5,7 +5,7 @@ package naccount
 // 接口顺序与字段对照 Fatalder 内嵌的 g79client（online_lobby_*.go 与
 // utils/auth/login.go 的 LobbyGame 分支），全流程走 g79 网关：
 //
-//	1. 房间号是 6 位数字时，先按房间号搜索（平台新规则：@123456）：
+//	1. 房间号是 3～10 位数字时，先按房间号搜索（平台规则：@123456，3～10 位均可）：
 //	   POST /online-lobby-room/query/search-by-name-v2
 //	   请求 {"keyword": "...", "length":1, "offset":0, "res_id":"", "version":"1.21.2"}
 //	   取 entities[0].room_id（没有则 entity_id）
@@ -242,9 +242,10 @@ func LobbyEnter(roomCode, uid, token, pwd string) (*LobbyEnterResult, error) {
 	if roomID == "" {
 		return nil, fmt.Errorf("联机大厅房间号为空")
 	}
-	// 联机大厅房间号规则：6 位数字（平台输入 @123456）。6 位房间号通过大厅检索接口
-	// 解析成真实 room_id（19 位）；直接传入 19 位真实 room_id 仍然兼容（断点续传 /
-	// 命令行高级用法）。其它格式直接拒绝，避免拿任意字符串当关键词去刷检索接口。
+	// 联机大厅房间号规则：3～10 位数字（平台输入 @123456，网易分配的房间号长度不固定，
+	// 常见 5～6 位）。房间号通过大厅检索接口解析成真实 room_id（19 位）；直接传入
+	// 19 位真实 room_id 仍然兼容（断点续传 / 命令行高级用法）。其它格式直接拒绝，
+	// 避免拿任意字符串当关键词去刷检索接口。
 	if len(roomID) == 19 && allDigits(roomID) {
 		// 已是真实 room_id，直接进房
 	} else if isLobbyRoomCode(roomID) {
@@ -254,7 +255,7 @@ func LobbyEnter(roomCode, uid, token, pwd string) (*LobbyEnterResult, error) {
 		}
 		roomID = id
 	} else {
-		return nil, fmt.Errorf("联机大厅房间号必须是 6 位数字（例如 @123456），收到 %q", roomID)
+		return nil, fmt.Errorf("联机大厅房间号必须是 3～10 位数字（例如 @123456），收到 %q", roomID)
 	}
 
 	res := &LobbyEnterResult{RoomID: roomID}
@@ -306,9 +307,9 @@ func LobbyEnter(roomCode, uid, token, pwd string) (*LobbyEnterResult, error) {
 	return res, nil
 }
 
-// isLobbyRoomCode 联机大厅房间号：6 位十进制数字
+// isLobbyRoomCode 联机大厅房间号：3～10 位十进制数字
 func isLobbyRoomCode(s string) bool {
-	return len(s) == 6 && allDigits(s)
+	return len(s) >= 3 && len(s) <= 10 && allDigits(s)
 }
 
 // allDigits 是否全是十进制数字

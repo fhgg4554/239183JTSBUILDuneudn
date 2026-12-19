@@ -72,8 +72,8 @@ if (count($post) > 0) {
       <div class="form-row">
         <label class="field">
           <span>目标服务器 <em class="req">*</em></span>
-          <input type="text" name="target" required value="<?php echo h($pref['target']); ?>" placeholder="#10000000 或 @123456" autocomplete="off" maxlength="24" data-target-input>
-          <small class="hint"><b>#</b> 后接 8 位数字租赁服号；<b>@</b> 后接联机大厅 <b>6 位数字</b>房间号（例如 <code>@123456</code>）</small>
+          <input type="text" name="target" required value="<?php echo h($pref['target']); ?>" placeholder="#10000000 或 @12345" autocomplete="off" maxlength="24" data-target-input>
+          <small class="hint"><b>#</b> 后接 8 位数字租赁服号；<b>@</b> 后接联机大厅 <b>3～10 位数字</b>房间号（常见 5～6 位，例如 <code>@12345</code>、<code>@123456</code>；每次建房可能变化，以游戏内当前显示为准）</small>
         </label>
         <label class="field">
           <span>服务器 / 房间密码（没密码留空）</span>
@@ -147,8 +147,8 @@ if (count($post) > 0) {
       <h2>服务器标识怎么写？</h2>
       <ul class="tips">
         <li><b>租赁服：</b><code>#10000000</code>（<code>#</code> 后 8 位数字）</li>
-        <li><b>联机大厅：</b><code>@123456</code>（<code>@</code> 后 <b>6 位数字房间号</b>）</li>
-        <li>房间号不是 6 位数字时，提交前会被拦截并提示。</li>
+        <li><b>联机大厅：</b><code>@12345</code> 或 <code>@123456</code>（<code>@</code> 后 <b>3～10 位数字房间号</b>；房间号由网易分配，长度不固定，每次建房可能变化）</li>
+        <li>房间号少于 3 位、超过 10 位或含非数字字符时，提交前会被拦截并提示。</li>
         <li>进房后机器人会自动换链、进服并开始导入，进度可在「我的导入」查看。</li>
         <li>租赁服 / 联机大厅密码没有就留空。</li>
       </ul>

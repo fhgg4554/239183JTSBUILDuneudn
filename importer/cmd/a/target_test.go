@@ -15,11 +15,17 @@ func TestParseTarget(t *testing.T) {
 		{"10000000", targetRental, "10000000", false},
 		{"@123456", targetLobby, "123456", false},
 		{"  @000042 ", targetLobby, "000042", false},
-		// 房间号规则改为 6 位数字：19 位旧房间号 / 关键词 / 短号一律拒绝
+		// 房间号规则：3～10 位数字（网易房间号长度不固定，常见 5～6 位）
+		{"@123", targetLobby, "123", false},
+		{"@12345", targetLobby, "12345", false},
+		{"@1234567", targetLobby, "1234567", false},
+		{"@1234567890", targetLobby, "1234567890", false},
+		// 少于 3 位 / 超过 10 位 / 非数字 / 19 位真实 room_id 一律拒绝
+		{"@1", targetLobby, "", true},
+		{"@12", targetLobby, "", true},
+		{"@12345678901", targetLobby, "", true},
 		{"@4619956744566574402", targetLobby, "", true},
 		{"@我的建筑房", targetLobby, "", true},
-		{"@12345", targetLobby, "", true},
-		{"@1234567", targetLobby, "", true},
 		{"@12345a", targetLobby, "", true},
 		{"", targetRental, "", true},
 		{"   ", targetRental, "", true},
@@ -87,10 +93,10 @@ func TestSameTarget(t *testing.T) {
 	if sameTarget("@10000000", "#10000000") || sameTarget("@10000000", "10000000") {
 		t.Error("联机大厅房间与租赁服不能视为同一目标")
 	}
-	if !sameTarget("@4619956744566574402", "@4619956744566574402") {
+	if !sameTarget("@12345", "@12345") {
 		t.Error("相同大厅房间应相等")
 	}
-	if sameTarget("@4619956744566574402", "@4619956744566574403") {
+	if sameTarget("@12345", "@12346") {
 		t.Error("不同大厅房间不应相等")
 	}
 	if sameTarget("", "#10000000") {
