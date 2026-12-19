@@ -1,0 +1,387 @@
+<p align="center">
+<pre>
+<span style="color:#00ffff">     ██╗ ████████╗███████╗  ██████╗ ██╗   ██╗██╗██╗     ██████╗ </span>
+<span style="color:#00d7ff">     ██║ ╚══██╔══╝██╔════╝  ██╔══██╗██║   ██║██║██║     ██╔══██╗</span>
+<span style="color:#00afff">     ██║    ██║   ███████╗  ██████╔╝██║   ██║██║██║     ██║  ██║</span>
+<span style="color:#5f87ff">██   ██║    ██║   ╚════██║  ██╔══██╗██║   ██║██║██║     ██║  ██║</span>
+<span style="color:#af87ff">╚██████╔╝   ██║   ███████║  ██████╔╝╚██████╔╝██║███████╗██████╔╝</span>
+<span style="color:#ff5fff"> ╚═════╝    ╚═╝   ╚══════╝  ╚═════╝  ╚═════╝ ╚═╝╚══════╝╚═════╝ </span>
+</pre>
+<b>JTS Build · 网易中国版 · 租赁服 / 联机大厅 · 建筑导入 / 导出</b>
+</p>
+
+# JTS Build
+
+网易《我的世界》中国版建筑导入导出工具（在 ncbuilder 基础上改造）。命令行程序，二进制名 `jtsbuild`（Windows 为 `jtsbuild.exe`）。
+
+当前版本：`JTS Build 1.0.1`（底层版本 nc 1.0.1）
+
+## JTS Build 相对 ncbuilder 的改造
+
+- **改名**：启动横幅、`-v` 版本输出、帮助文本统一为 JTS Build。
+- **联机大厅**：服务器标识支持两种写法——`#10000000`（租赁服，8 位服号，裸 8 位仍兼容）；`@4619956744566574402`（联机大厅 19 位房间号，或 `@房间名关键词` 先搜索）。大厅流程：搜索 → 房间详情 → 购买房间地图 → 进入房间（501 自动重购重试）→ 取游戏地址 → `:LobbyGame` 换链；`NC_LOBBY_PC=1` 切 PC 版大厅字段，`NC_LOBBY_GAME_VERSION` 覆盖搜索版本号。
+- **`count` 子命令**：`jtsbuild count [-json] <文件>` 只解析建筑文件并输出方块数/尺寸/格式，不连服务器（Web 平台与 Worker 用它计费）。
+- **`-cookie` 参数**：用官方启动器 `sauth_json`（文件路径 / JSON 串 / `key=value` 串）经 uni_sauth → pe-authentication 换取 uid + user-token，再进服。
+- **`NC_CONFIG_DIR` 环境变量**：把凭据 / 断点 / 密钥隔离到指定目录（Worker 给每个任务用独立临时目录）。
+- **配套 Web 平台**：`jts-build-web`（PHP，积分计费、导入大厅、管理后台、工单、激活码）与 `jtsworker`（Go，轮询平台任务、调用 `jtsbuild count` / `-load` 执行并回报）。
+
+## 安装
+
+### Linux / Termux
+
+三行命令任选一行，哪行能连上就用哪行：
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/zhangjietao888/ncbuilder/main/install.sh | bash
+```
+
+```sh
+curl -fsSL https://cdn.jsdelivr.net/gh/zhangjietao888/ncbuilder@main/install.sh | bash
+```
+
+```sh
+curl -fsSL https://ghproxy.net/https://raw.githubusercontent.com/zhangjietao888/ncbuilder/main/install.sh | bash
+```
+
+脚本会判断架构、从三个源里挑一个能用的下包、解压、装到 PATH。
+
+装到哪儿：
+
+```
+Termux    $PREFIX/bin/nc
+Linux     /usr/local/bin/nc（有写权限时）或 ~/.local/bin/nc
+```
+
+系统里已经有 `nc`（多半是 netcat）时会改装成 `ncbuilder`，不覆盖它。
+
+装指定版本：
+
+```sh
+NC_VERSION=v1.0.1 curl -fsSL https://raw.githubusercontent.com/zhangjietao888/ncbuilder/main/install.sh | bash
+```
+
+不联网时先手动下 tar.gz，再本地装：
+
+```sh
+NC_LOCAL_TARBALL=/path/to/nc-linux-arm64.tar.gz bash install.sh
+```
+
+Termux 上建议先补个基础环境：
+
+```sh
+pkg update
+pkg install tar
+```
+
+Termux 用 `nc-linux-arm64`，不是 `GOOS=android` 编出来的版本。后者依赖
+Android 的 `/system/bin/linker64`，Termux 里没有那个 loader；`linux/arm64`
+是静态链接，解出来直接能跑。
+
+### 正式版和测试版
+
+两个仓库各有一个 `install.sh`，装出来都叫 `nc`：
+
+| | 仓库 | 安装 / 更新命令 |
+|---|---|---|
+| 正式版（本页） | `ncbuilder` | `curl -fsSL https://raw.githubusercontent.com/zhangjietao888/ncbuilder/main/install.sh \| bash` |
+| 测试版 | `ncbuilder-beta` | `curl -fsSL https://raw.githubusercontent.com/zhangjietao888/ncbuilder-beta/main/install.sh \| bash` |
+
+每条线走各自的 `releases/latest`，发新版本之后命令不用改，重跑一遍就是升级。
+
+**装之前脚本会把同目录下所有旧版本清干净**（`nc` / `ncbuilder` / `nc-beta` /
+`ncbuilder-beta` 连同 `.bak`），所以机器上永远只有一个 `nc`——
+装哪个就是哪个，后装的覆盖先装的。
+
+装完会列一遍当前状态：
+
+```
+系统里的 nc 相关命令：
+  nc           nc 1.0.1
+               /usr/local/bin/nc
+```
+
+凭据目录共用（`~/.config/nc` 或 `%APPDATA%\nc`），换版本不用重新登录。
+
+### Windows
+
+从 Releases 下载 `nc-windows-amd64.exe`，改名成 `nc.exe` 即可，无需安装。
+
+### 验证安装
+
+```sh
+nc -v
+```
+
+输出三行：
+
+```
+nc 1.0.1
+构建时间：2026-12-14T11:12:18+08:00
+目标平台：linux/arm64
+```
+
+---
+
+## 用法
+
+第一次运行会依次问账号、密码、服号、租赁服密码：
+
+```sh
+nc
+```
+
+也可以一次给全，适合写脚本：
+
+```sh
+nc -u your-account@example.com -P YOUR_PASSWORD -c 10000000 -p SERVER_PASSWORD
+```
+
+进服之后是 REPL 提示符 `nc>`。输入 `help` 看全部命令。
+
+### 常用命令
+
+```
+load <文件> set <x> <y> <z>    导入建筑到指定坐标
+load <文件> <x> <y> <z> <宽> <高> <长>
+                               只导入指定尺寸（大文件用这个取一块）
+export <名> <x1 y1 z1> <x2 y2 z2> [目录]
+                               把服务端一块区域导出成 .mcworld
+stop                           中止当前导入/导出，机器人留在服里
+status                         连接状态、位置、回执统计、断点位置
+pos                            只打印当前位置
+restart                        用上次的账号和服务器重新进服
+reload <x y z>                 补导单块 16³
+reload <x1 y1 z1 x2 y2 z2>     补导一块范围
+reload1                        续导上次没导完的任务（读断点接下去）
+test                           导入内嵌的标准测试建筑
+help                           帮助
+quit                           退出
+```
+
+也可以直接输入游戏命令（以 `/` 开头），例如 `/list`、`/gamerule sendcommandfeedback`。
+
+### 命令行参数
+
+```
+-c <服号>           租赁服号，8 位数字
+-p <密码>           租赁服密码，记在凭据里，下次不用再给
+-u <账号> -P <密码>  网易账号
+-name <名字>        机器人显示名
+-addr <host:port>   直接指定服务器地址，跳过 world-enter
+-notify @a          游戏内进度播报给谁
+-no-notify          关掉游戏内播报
+-relogin            忽略已保存的凭据，重新登录
+-auto-resume        连上后自动续导上次未完成的任务
+-v, -version        打印版本号、构建时间、目标平台
+-h, -help           帮助
+```
+
+---
+
+## 支持的格式
+
+```
+.schematic     MCEdit，Java 版结构文件
+.schem         Sponge v2/v3，Java 版结构文件
+.bdx           凤凰格式（poolId 117）
+.mcworld       网易存档 / 标准基岩存档
+```
+
+四种都能读，导出统一写 `.mcworld`。
+
+`.bdx` 的 poolId 118 无法导入——它和 117 的方块编号体系不同，套用会导错方块。
+
+---
+
+## 性能
+
+导入速度取决于**方块能不能合并**。程序按方块名 + 状态做贪心合并，
+同一种方块连成一片时压成一条 `fill`：
+
+```
+赛博朋克城 64×64×64 一块   16384 块 → 3 条命令 → 0.0 秒（每条 fill 覆盖 5461 块）
+纯命令方块墙 2308 块       2308 条命令 → 68 秒（每块状态都可能不同，合并失败）
+```
+
+大面积同种方块（地板、墙、整片石料）速度极高；纯命令方块墙、复杂装饰
+因为每个方块状态都不同，只能退化成 `setblock` 单块。
+
+调速器默认在 200 ~ 5000 条/秒之间自适应（按实际 RTT 调整）。想顶到上限：
+
+```sh
+nc -rate 5000 -no-adaptive
+```
+
+每个任务传送后等 2 秒让区块加载（`NC_TP_SETTLE_MS` 可调）。低于 1000 毫秒
+会开始出现整条 `fill` 被丢弃。
+
+解析本身不是瓶颈——单文件内部已做并行计数，120 MB / 4100 万方块的
+`.schematic` 只需 51 毫秒。
+
+---
+
+## 已知限制
+
+**依附型方块会缺一部分。** 无支撑的火把、藤蔓、脚手架在放置后会消失。
+3163 方块的样本中缺 43 个，占比 1.4%。
+
+**方块表 16913 条，57 条无映射**（0.7%）：`chain`、`sculk_sensor`、
+`stone_slab_type_4=stone` 等边缘方块，建筑里几乎不会出现。
+
+**命令方块文本在部分文件上不落地。** 方块本身、朝向、条件位都能写进去，
+命令文本有时丢失。`NC_CB_BLOCKACTORDATA=1` 可切到另一条路径对照。
+
+**`wooden_door` 带状态时仍有少量失败。** 成因待查。
+
+**`poolId` 118 的 BDX 无法导入。** 本程序只带 117 的映射表。
+
+---
+
+## 配置目录
+
+断点、凭据、日志都放在这个目录里。换机器时把整个目录拷过去就能接着上次的进度。
+
+```
+Windows   %APPDATA%\nc\
+Linux     ~/.config/nc/
+Termux    ~/.config/nc/
+```
+
+早期版本用的是 `\a\` 或 `/.config/a/`（取自源码里的包路径）。首次运行新版本时
+会自动把旧目录里的文件复制过来，旧目录保留不删。
+
+---
+
+## 网络与 DNS
+
+程序自带 DNS 解析，不依赖系统的 `/etc/resolv.conf`。
+
+Android 和 Termux 里通常没有那个文件，系统解析会去问 `[::1]:53`，然后报
+`connection refused`。自带解析器直接问公共 DNS，绕开这个问题。
+
+默认按这个顺序试：
+
+```
+223.5.5.5       阿里
+119.29.29.29    腾讯
+1.1.1.1         Cloudflare
+8.8.8.8         Google
+```
+
+想指定别的：
+
+```sh
+NC_DNS=223.5.5.5 nc              # 单个
+NC_DNS=223.5.5.5,1.1.1.1 nc      # 多个，按顺序试
+```
+
+登录时报 `lookup ... connection refused` 的话，多半是这几个 DNS 都不通，
+换一个能用的：`NC_DNS=192.168.1.1 nc`（用路由器的）。
+
+---
+
+## 编译
+
+```sh
+go build -o nc ./cmd/a          # Linux / Termux
+go build -o nc.exe ./cmd/a      # Windows
+```
+
+需要 **Go 1.25 或更高**（`go.mod` 里声明了 `go 1.25.0`）。
+用 Go 1.21+ 且能联网时，`go build` 会自动下载对应工具链，不用手动升级。
+
+源码里的 `internal/netx/cacert.pem`（内置根证书）和
+`internal/dial/skin_default.txt`（内置皮肤）都已提交，编译不需要额外准备文件。
+
+带构建时间：
+
+```sh
+go build -ldflags "-X main.BuildTime=$(date -Iseconds)" -o nc ./cmd/a
+```
+
+不注入时 `-v` 会显示 `dev`，一眼能看出不是发布版。
+
+---
+
+## 目录结构
+
+```
+cmd/
+  a/          主程序（REPL、导入、导出、进服）
+  check/      建筑文件扫描与格式识别
+  nbtdiff/    mcworld 逐项比对
+  itemdiff/   容器物品比对
+  ...         其它独立小工具
+internal/
+  dial/       协议层：连接、收发、导入、导出、容器操作
+  building/   建筑文件解析（schematic / schem / bdx / mcworld）
+  blockmap/   方块名与状态映射
+  mcworld/    mcworld 格式读写
+  importer/   导入执行
+  naccount/   网易账号与进服 API
+  netease/    PyRpc 握手序列
+  auth/       登录链
+  signnbt/    告示牌 NBT 规范化
+  worldgrab/  区块抓取
+  nbtx/       NBT 编解码辅助
+  assets/     内嵌测试文件
+third_party/  gophertunnel 与 go-raknet，针对网易 898 改过
+docs/         技术说明
+```
+
+---
+
+## 依赖
+
+```
+github.com/sandertv/gophertunnel
+github.com/sandertv/go-raknet
+```
+
+`third_party` 里这两份不是上游原样。网易的协议在若干地方和上游不同：
+`PlayerAuthInput` 的字段布局、`BlockActorData` 的 NBT 编码方式、子区块尾巴的结构，
+都按实测结果调整过。
+
+---
+
+## 致谢
+
+**neomega**（作者 2401PT@CMA、Liliya233(Gu.G)、awaqwqa(Rou.W)、RainyHallways，
+与 PhoenixBuilder 同源）的启动界面提供了思路：把版本、构建环境信息放在同一屏。
+`nc` 的启动横幅在信息组织方式上借鉴了这个布局，代码是独立实现。
+
+**PhoenixBuilder** 是最早把基岩版导入做通的实现，`load1` 的切分思路、
+NEMC 运行时 ID 映射表、BDX 格式解析、状态名转换逻辑都源自它。
+
+**pmmp/BedrockData** 提供 `block_properties_table.json` 与
+`canonical_block_states.nbt`，1.0.4 的方块名对齐工作以这份数据为校验基准。
+
+**flowers-for-machines** 的 NBT 分类型处理写得很清楚，`signnbt` 包是从它移植的。
+
+协议层用 **gophertunnel**。
+
+---
+
+## License
+
+MIT License
+
+Copyright (c) 2026 ncbuilder contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

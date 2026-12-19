@@ -1,0 +1,70 @@
+name: JTS Worker
+
+# JTS Build 云端 Worker：在 GitHub 的临时 Linux 机器上编译并运行 jtsworker，
+# 处理平台队列里的「解析方块数」与「导入建筑」任务，处理完自动退出。
+#
+# 触发：
+#   1) workflow_dispatch      —— 平台「系统设置 → GitHub Actions 自动唤醒」上传/确认时调用；也可在 Actions 页手动点 Run workflow
+#   2) repository_dispatch    —— 兼容外部用 repository_dispatch(jts-worker) 触发
+#   3) schedule               —— 每 10 分钟兜底（GitHub 定时任务可能延迟数分钟）
+#
+# 需要先在仓库 Settings -> Secrets and variables -> Actions 配置：
+#   Variables: JTS_API         = 平台地址（如 https://jts.example.com，不带 api.php）
+#   Secrets  : JTS_WORKER_KEY  = 平台管理后台「系统设置」里的 Worker Key
+on:
+  workflow_dispatch:
+  repository_dispatch:
+    types: [jts-worker]
+  schedule:
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: read
+
+# 同一时间只跑一个 Worker；重复触发排队（GitHub 只保留最新一个排队 run）
+concurrency:
+  group: jts-worker
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: importer/go.mod
+          cache-dependency-path: importer/go.sum
+
+      - name: 编译 Linux 版 jtsbuild 与 jtsworker
+        working-directory: importer
+        run: |
+          mkdir -p ../bin
+          go build -trimpath -ldflags "-s -w" -o ../bin/jtsbuild ./cmd/a
+          go build -trimpath -ldflags "-s -w" -o ../bin/jtsworker ./cmd/jtsworker
+          ls -lh ../bin
+
+      - name: 运行 Worker（处理完队列自动退出）
+        env:
+          JTS_API: ${{ vars.JTS_API }}
+          JTS_WORKER_KEY: ${{ secrets.JTS_WORKER_KEY }}
+        run: |
+          chmod +x bin/jtsbuild bin/jtsworker
+          if [ -z "$JTS_API" ] || [ -z "$JTS_WORKER_KEY" ]; then
+            echo "::error::缺少配置：请在仓库 Settings -> Secrets and variables -> Actions 中设置 Repository variable JTS_API（平台地址，例如 https://你的域名）与 Secret JTS_WORKER_KEY（平台 管理后台->系统设置 里的 Worker Key）。详见 README.md 第二节。"
+            exit 1
+          fi
+          ./bin/jtsworker \
+            -api "$JTS_API" \
+            -key "$JTS_WORKER_KEY" \
+            -jts ./bin/jtsbuild \
+            -work work \
+            -name "github-actions" \
+            -interval 5s \
+            -drain \
+            -idle 20s \
+            -timeout 2h

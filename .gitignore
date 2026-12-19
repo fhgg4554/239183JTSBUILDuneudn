@@ -1,0 +1,16 @@
+# 运行时数据（用户、积分、任务、激活码、机器人凭据、上传文件）不入库
+web/data/*
+!web/data/.htaccess
+!web/data/index.html
+
+# 构建产物 / 临时文件
+/bin/
+/work/
+*.exe
+*.log
+*.tmp
+*.nc-898bak
+
+# 系统文件
+.DS_Store
+Thumbs.db
