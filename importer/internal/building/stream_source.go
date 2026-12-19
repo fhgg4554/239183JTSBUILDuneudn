@@ -128,12 +128,12 @@ func openMaybeGzip(path string) (*os.File, func(), error) {
 }
 
 type streamHeader struct {
-	width, height, length           int
-	offX, offY, offZ                int32
-	blocksOff, blocksLen            int64
-	dataOff, dataLen                int64
-	addOff, addLen                  int64
-	sponge                          bool
+	width, height, length int
+	offX, offY, offZ      int32
+	blocksOff, blocksLen  int64
+	dataOff, dataLen      int64
+	addOff, addLen        int64
+	sponge                bool
 }
 
 type fileReader struct {
@@ -300,6 +300,11 @@ func scanMCEditHeader(f *os.File) (*streamHeader, error) {
 		name, err := r.readString()
 		if err != nil {
 			return nil, err
+		}
+		if name == "Schematic" && ft == tagCompound {
+			// Sponge v3：字段全在 Schematic 复合里（Palette/Data 又在 Blocks 复合里），
+			// 不是流式布局，直接交给 OpenSchemSource 全量解析
+			return nil, ErrNotStreamable
 		}
 		switch name {
 		case "Width":

@@ -133,11 +133,16 @@ func Open(path string) (*Volume, error) {
 		}
 	}
 
+	ext := strings.ToLower(filepath.Ext(path))
+	// Litematica .litematic（gzip 大端 NBT，Regions 复合）有自己的解析器
+	if ext == ".litematic" {
+		return openLitematic(path)
+	}
+
 	// .schematic / .schem：走流式解析
 	//
 	// 大文件（解压后上 GB）用通用 NBT 解成 map 会爆内存，
 	// 而且解码器会一直往深处递归，报 maximum nesting depth。
-	ext := strings.ToLower(filepath.Ext(path))
 	if ext == ".schematic" || ext == ".schem" {
 		if v, err := openSchematicStream(path); err == nil {
 			return v, nil
@@ -163,6 +168,26 @@ func Open(path string) (*Volume, error) {
 	var m map[string]any
 	if err := nbt.UnmarshalEncoding(raw, &m, nbt.BigEndian); err != nil {
 		return nil, fmt.Errorf("NBT 解析失败（不是 .schematic / .schem？）: %w", err)
+	}
+
+	// Sponge v3：字段全包在 root.Schematic 复合里，Palette/Data 又包在
+	// Schematic.Blocks 复合里。摊平成 openSponge 认识的老布局（Palette + BlockData）。
+	if sch, ok := m["Schematic"].(map[string]any); ok {
+		merged := make(map[string]any, len(sch)+4)
+		for k, v := range sch {
+			merged[k] = v
+		}
+		if blocks, ok := sch["Blocks"].(map[string]any); ok {
+			for k, v := range blocks {
+				merged[k] = v
+			}
+			if _, has := merged["BlockData"]; !has {
+				if d, hasD := merged["Data"]; hasD {
+					merged["BlockData"] = d
+				}
+			}
+		}
+		m = merged
 	}
 
 	if _, ok := m["Palette"]; ok {

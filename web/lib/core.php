@@ -9,7 +9,7 @@ if (!defined('JTS_ROOT')) {
 }
 require_once __DIR__ . '/store.php';
 
-define('JTS_WEB_VERSION', '1.1.4');
+define('JTS_WEB_VERSION', '1.1.5');
 /** 官网规范域名（不含末尾斜杠）；可在后台「站点信息」修改，用于 canonical / OG / sitemap 等对外地址 */
 define('JTS_DEFAULT_SITE_URL', 'https://build.bilibil.eu.cc');
 

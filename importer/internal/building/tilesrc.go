@@ -32,6 +32,14 @@ func OpenTileSource(path string) (TileSource, error) {
 			// 其它错误（文件坏了等）交给下面的通用路径去报
 		}
 	}
+	// Litematica .litematic：整份解析成 Volume 再按片切
+	if ext == ".litematic" {
+		v, err := openLitematic(path)
+		if err != nil {
+			return nil, err
+		}
+		return &volumeSource{v: v}, nil
+	}
 	if src, err := OpenSchemSource(path); err == nil {
 		return src, nil
 	}
@@ -108,7 +116,7 @@ func SliceVolume(full *Volume, reg Region) (*Volume, error) {
 	for y := 0; y < h; y++ {
 		for z := 0; z < l; z++ {
 			srcRow := ((y0+y)*fl+z0+z)*fw + x0
-			dstRow := (y*l+z)*w
+			dstRow := (y*l + z) * w
 			copy(v.Index[dstRow:dstRow+w], full.Index[srcRow:srcRow+w])
 		}
 	}

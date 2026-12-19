@@ -4,7 +4,7 @@
 
 本仓库同时是**云托管部署源**（`web/`）与**GitHub Actions 版 Worker**（`.github/workflows/worker.yml`）的载体：**不需要常开的电脑，也不需要 SSH**。
 
-> **当前版本 v1.1.4（Worker 1.1.3）**：白绿简洁官网 + 介绍首页（`landing`）、**3～10 位数字联机大厅房间号（网易分配，长度不固定，常见 5～6 位且每次建房可能变化）**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP 或用私有 `data/smtp.json` 接入）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流；v1.1.1 新增**全站浅色 / 深色主题切换**、**统一主入口导航与账户菜单**、修复页脚 Logo 变形、官网域名统一为 `https://build.bilibil.eu.cc/`；v1.1.2 将联机大厅房间号校验放宽为 **`@` + 3～10 位数字**（网页 `validate_target` 与导入器 `parseTarget`/`LobbyEnter` 同步）；v1.1.3 修复官网首页建筑预览演示区空白（`landing.php` 补上 `JTS_PAGE_PREVIEW` 以加载 `assets/preview.js`）、增加骨架屏与加载失败重试兜底，并让 `preview.js` 兼容 proloader 的 `blocks_payload` 预览数据格式，版本号统一 `web V1.1.3`；v1.1.4 导入器进服后先发欢迎语，再以 `give @s apple` 探测管理员权限（未授权每 60 秒重试并提示），授权后提示「已获取管理员权限 正在导入中...」并自动接上原有初始化与导入流程，版本号统一 `web V1.1.4`（导入器 `nc 1.0.2` / Worker `1.1.3`）。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
+> **当前版本 v1.1.5（Worker 1.1.4）**：白绿简洁官网 + 介绍首页（`landing`）、**3～10 位数字联机大厅房间号（网易分配，长度不固定，常见 5～6 位且每次建房可能变化）**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP 或用私有 `data/smtp.json` 接入）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流；v1.1.1 新增**全站浅色 / 深色主题切换**、**统一主入口导航与账户菜单**、修复页脚 Logo 变形、官网域名统一为 `https://build.bilibil.eu.cc/`；v1.1.2 将联机大厅房间号校验放宽为 **`@` + 3～10 位数字**（网页 `validate_target` 与导入器 `parseTarget`/`LobbyEnter` 同步）；v1.1.3 修复官网首页建筑预览演示区空白（`landing.php` 补上 `JTS_PAGE_PREVIEW` 以加载 `assets/preview.js`）、增加骨架屏与加载失败重试兜底，并让 `preview.js` 兼容 proloader 的 `blocks_payload` 预览数据格式，版本号统一 `web V1.1.3`；v1.1.4 导入器进服后先发欢迎语，再以 `give @s apple` 探测管理员权限（未授权每 60 秒重试并提示），授权后提示「已获取管理员权限 正在导入中...」并自动接上原有初始化与导入流程，版本号统一 `web V1.1.4`（导入器 `nc 1.0.2` / Worker `1.1.3`）；v1.1.5 修复 Worker 以相对路径 `-jts ./bin/jtsbuild` 启动、导入时切任务目录导致的 `fork/exec ./bin/jtsbuild: no such file or directory`（启动时把 `-jts` 解析为绝对路径，Actions 同时改传 `$PWD/bin/jtsbuild`），并新增 `.litematic`（Litematica 投影）解析、支持 Sponge v3 `.schem`（`Schematic.Blocks.Palette/Data` 嵌套布局），版本号统一 `web V1.1.5`（导入器 `nc 1.0.3` / Worker `1.1.4`）。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
 
 ## 组件
 
@@ -14,7 +14,7 @@
 | `web/JTSBuildAdmin/` | **管理后台独立目录**：入口 `index.php`、`lib/`、`views/`、`assets/`（部署与升级时整目录上传） |
 | `web/vendor/` | 内嵌第三方库：Gregwar/Captcha 1.2.1、PHPMailer 6.6.0（免 composer） |
 | `web/captcha.php` / `web/preview.php` | 图形验证码输出（JPEG）/ 建筑预览 JSON（仅任务所有者与管理员可读） |
-| `importer/` | Go 源码：导入器 `jtsbuild`（`cmd/a`，含 `count -preview` 预览）与执行器 `jtsworker` 1.1.3（`cmd/jtsworker`） |
+| `importer/` | Go 源码：导入器 `jtsbuild`（`cmd/a`，含 `count -preview` 预览）与执行器 `jtsworker` 1.1.4（`cmd/jtsworker`） |
 | `.github/workflows/worker.yml` | GitHub Actions 云端 Worker：构建 Linux 版程序并处理队列 |
 | `Dockerfile` | 可选：容器型云托管一键构建平台（PHP 8.3 内置服务器） |
 | `deploy/start-worker.bat` | Windows 本机跑 Worker 的启动脚本（可选） |
@@ -54,7 +54,7 @@
 2. 工作流：`actions/checkout` → `actions/setup-go` → 编译 Linux 版 `jtsbuild` 与 `jtsworker` → 运行  
    `jtsworker -api $JTS_API -key $JTS_WORKER_KEY -drain -idle 20s`
 3. `-drain` 是专门为 Actions 加的一次性模式：把队列里的解析/导入任务处理完，连续空闲 20 秒自动退出；单次运行上限 150 分钟（单个导入超时 2 小时）。
-4. Worker 1.1.3 解析时执行 `jtsbuild count -json -preview 96` 并把建筑预览随 `parse_result` 回传（Web 端归一化后存 `data/previews/`，任务页可交互查看）。
+4. Worker 1.1.4 解析时执行 `jtsbuild count -json -preview 96` 并把建筑预览随 `parse_result` 回传（Web 端归一化后存 `data/previews/`，任务页可交互查看）。
 
 ### 一次性设置（GitHub 网页上点几下）
 

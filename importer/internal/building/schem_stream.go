@@ -217,8 +217,13 @@ func (r Region) Empty() bool { return r.W <= 0 || r.H <= 0 || r.L <= 0 }
 // 超大文件（上亿格）用它看看有多少非空气方块，判断能不能导。
 // 返回的 Volume 只有 Width/Height/Length 是有效值，Index 为空。
 func OpenStat(path string) (*Volume, error) {
+	lp := strings.ToLower(path)
+	// Litematica .litematic（gzip 大端 NBT，Regions 复合）有自己的统计入口
+	if strings.HasSuffix(lp, ".litematic") {
+		return openLitematicStat(path)
+	}
 	// BDX 有自己的统计入口（不建索引）
-	if strings.HasSuffix(strings.ToLower(path), ".bdx") {
+	if strings.HasSuffix(lp, ".bdx") {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("读文件失败: %w", err)
@@ -278,10 +283,8 @@ func OpenStat(path string) (*Volume, error) {
 
 	// 只统计非空气（MCEdit：id != 0；Sponge：索引对应的名字不是 air）
 	nonAir := 0
-	if sd.statOnly {
-		// 流式模式：Blocks / BlockData 都已经边读边数掉了，没留在内存里
-		nonAir = int(sd.statNonAir)
-	} else if sd.isSponge {
+	if sd.isSponge && len(sd.blockData) > 0 {
+		// 索引流已完整留在内存里（非 stat 模式，或 stat 时 Palette 排在 Data 之后）
 		names := make([]string, 0)
 		for name, i := range sd.palette {
 			for int(i) >= len(names) {
@@ -296,10 +299,13 @@ func OpenStat(path string) (*Volume, error) {
 				break
 			}
 			pos += n
-			if int(val) < len(names) && names[val] != "" && !strings.HasSuffix(names[val], ":air") {
+			if int(val) < len(names) && !spongeIsAir(names[val]) {
 				nonAir++
 			}
 		}
+	} else if sd.statOnly {
+		// 流式模式：Blocks / Data / BlockData 都已经边读边数掉了，没留在内存里
+		nonAir = int(sd.statNonAir)
 	} else {
 		limit := len(sd.blocks)
 		if limit > total {
@@ -342,6 +348,17 @@ func OpenStat(path string) (*Volume, error) {
 // 超大建筑（比如 1971x256x1562 的城市）整份展开要 3GB 内存，
 // 这里只把需要的那一块做成 Volume，其余数据读一遍就丢。
 func OpenRegion(path string, reg Region) (*Volume, error) {
+	// Litematica .litematic：没有随机访问的索引流，先整份解析再切片
+	if strings.HasSuffix(strings.ToLower(path), ".litematic") {
+		v, err := openLitematic(path)
+		if err != nil {
+			return nil, err
+		}
+		if reg.Empty() {
+			return v, nil
+		}
+		return SliceVolume(v, reg)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("读文件失败: %w", err)
@@ -448,12 +465,28 @@ func parseSchematicMode(n *nbtReader, statOnly bool) (*schemData, error) {
 	}
 
 	sd := &schemData{statOnly: statOnly}
+	// Sponge v3（WorldEdit 7.3+ / 8、litemapy 等写出）把所有字段套进
+	// root.Schematic 复合，调色板与索引流又收进 Schematic.Blocks 复合：
+	//
+	//	root -> Schematic{ Version, Width, Height, Length, Offset(int[3]),
+	//	                   Blocks{ Palette{名字->索引}, Data(byte[], varint 索引流), BlockEntities } }
+	//
+	// 用 depth 记录当前处在第几层「不跳过、继续往下读」的复合里：
+	//   0 = 根（老 .schematic / Sponge v2 字段平铺）
+	//   1 = Schematic 复合内
+	//   2 = Schematic.Blocks 复合内（Palette / Data / BlockEntities）
+	// 其余复合（Metadata、BlockEntities 列表元素等）照旧整体 skipPayload。
+	depth := 0
 	for {
 		t, err := n.readByte()
 		if err != nil {
 			return nil, fmt.Errorf("NBT 读取中断: %w", err)
 		}
 		if t == tagEnd {
+			if depth > 0 {
+				depth--
+				continue
+			}
 			return sd, nil
 		}
 		name, err := n.readString()
@@ -462,9 +495,47 @@ func parseSchematicMode(n *nbtReader, statOnly bool) (*schemData, error) {
 		}
 
 		if os.Getenv("NC_NBT_DEBUG") != "" {
-			fmt.Fprintf(os.Stderr, "[nbt] field=%q type=%d\n", name, t)
+			fmt.Fprintf(os.Stderr, "[nbt] depth=%d field=%q type=%d\n", depth, name, t)
 		}
 		switch name {
+		case "Schematic":
+			// Sponge v3 的外层复合：不能跳过，进入它继续读字段
+			if t == tagCompound {
+				depth++
+				continue
+			}
+			if err := n.skipPayload(t); err != nil {
+				return nil, err
+			}
+		case "Offset":
+			// Sponge v2/v3 的 Offset：TAG_Int_Array [x, y, z]
+			if t != tagIntArray {
+				if err := n.skipPayload(t); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			ln, err := n.readI32()
+			if err != nil {
+				return nil, err
+			}
+			if ln < 0 {
+				return nil, fmt.Errorf("Offset 长度非法: %d", ln)
+			}
+			for i := int32(0); i < ln; i++ {
+				v, err := n.readI32()
+				if err != nil {
+					return nil, err
+				}
+				switch i {
+				case 0:
+					sd.offX = v
+				case 1:
+					sd.offY = v
+				case 2:
+					sd.offZ = v
+				}
+			}
 		case "Width":
 			v, err := n.readN(2)
 			if err != nil {
@@ -507,6 +578,12 @@ func parseSchematicMode(n *nbtReader, statOnly bool) (*schemData, error) {
 				return nil, err
 			}
 		case "Blocks":
+			// Sponge v3 的 Blocks 是复合（Palette / Data / BlockEntities）；
+			// 老 .schematic 的 Blocks 是方块 ID 字节数组。
+			if t == tagCompound {
+				depth++
+				continue
+			}
 			if statOnly {
 				cnt, err := n.countNonAirBytes(t)
 				if err != nil {
@@ -521,6 +598,27 @@ func parseSchematicMode(n *nbtReader, statOnly bool) (*schemData, error) {
 			}
 			sd.blocks = b
 		case "Data":
+			if depth >= 2 {
+				// Sponge v3：Schematic.Blocks.Data 是调色板下标的 varint 流
+				sd.isSponge = true
+				if statOnly && sd.palette != nil {
+					// Palette 排在 Data 前面（WorldEdit 写出的顺序），流式数空气不留内存
+					cnt, err := n.countVarintNonAir(t, sd.palette)
+					if err != nil {
+						return nil, err
+					}
+					sd.statNonAir = cnt
+					break
+				}
+				// 非 stat 模式，或个别文件 Palette 排在 Data 后面：
+				// 先留下字节数组，统计交给 OpenStat 收尾
+				b, err := n.readByteArray(t)
+				if err != nil {
+					return nil, err
+				}
+				sd.blockData = b
+				break
+			}
 			if statOnly {
 				if err := n.skipByteArray(t); err != nil {
 					return nil, err
@@ -545,16 +643,16 @@ func parseSchematicMode(n *nbtReader, statOnly bool) (*schemData, error) {
 			}
 			sd.addBlocks = b
 		case "BlockData":
-			// Sponge 的方块索引流（varint）。
+			// Sponge v2 的方块索引流（varint，在根层）。
 			// stat 模式下边读边数，不留内存 ——
 			// 一个上亿方块的 .schem，这段解压后可能有几 GB。
-			if statOnly {
+			sd.isSponge = true
+			if statOnly && sd.palette != nil {
 				cnt, err := n.countVarintNonAir(t, sd.palette)
 				if err != nil {
 					return nil, err
 				}
 				sd.statNonAir = cnt
-				sd.isSponge = true
 				break
 			}
 			b, err := n.readByteArray(t)
@@ -708,7 +806,7 @@ func (n *nbtReader) countVarintNonAir(t byte, pal map[string]int32) (int64, erro
 	isAir := make([]bool, maxIdx+1)
 	for name, idx := range pal {
 		if idx >= 0 && int(idx) < len(isAir) {
-			isAir[idx] = strings.HasSuffix(name, ":air") || name == "minecraft:air" || name == "air"
+			isAir[idx] = spongeIsAir(name)
 		}
 	}
 
@@ -755,7 +853,10 @@ func (n *nbtReader) countVarintNonAir(t byte, pal map[string]int32) (int64, erro
 		}()
 	}
 
-	br := bufio.NewReaderSize(n.r, chunk)
+	// 注意：必须直接从 n.r 读，不能再套一层 bufio.NewReaderSize(n.r, ...) ——
+	// 那层缓冲会预读后面的字节（Sponge v3 的 Data 后面还有 BlockEntities 和复合结束符），
+	// 读完 Data 把缓冲一丢，外层 n.r 就只剩 EOF 了。
+	br := n.r
 	var left = int64(ln)
 	var carry []byte
 	buf := make([]byte, chunk)
@@ -1008,7 +1109,7 @@ func assembleSponge(w, h, l int, sd *schemData) (*Volume, error) {
 			continue
 		}
 		name := names[val]
-		if name == "" || strings.HasSuffix(name, ":air") {
+		if spongeIsAir(name) {
 			continue
 		}
 		key := int32(val)
@@ -1027,6 +1128,14 @@ func assembleSponge(w, h, l int, sd *schemData) (*Volume, error) {
 		v.Index[cell] = i
 	}
 	return v, nil
+}
+
+// spongeIsAir Sponge 调色板里的方块名是不是空气（含 cave_air / void_air 等）
+func spongeIsAir(name string) bool {
+	if name == "" {
+		return true
+	}
+	return isAirName(name) || strings.HasSuffix(name, ":air")
 }
 
 // readVarint 读一个无符号 varint
@@ -1197,10 +1306,17 @@ func spongePalette(sd *schemData) ([]string, []int32) {
 	pal := []string{""}
 	toVol := make([]int32, len(names))
 	for i, n := range names {
-		if n == "" || isAirName(n) {
+		if spongeIsAir(n) {
 			continue
 		}
-		pal = append(pal, n)
+		// 和 assembleSponge 一致：Sponge 调色板的 key 是 Java 写法
+		// （minecraft:oak_stairs[facing=north,...]），要转到 Bedrock 1.21 认可的形式。
+		// 转换后为空表示这个方块在目标版本里已经没了，当空气处理。
+		bn := modernizeBlock(n, "")
+		if bn == "" {
+			continue
+		}
+		pal = append(pal, bn)
 		toVol[i] = int32(len(pal) - 1)
 	}
 	return pal, toVol
@@ -1256,7 +1372,7 @@ func buildSpongeRegion(sd *schemData, reg Region) (*Volume, error) {
 						continue
 					}
 					pi := int(idx[cell])
-					if pi <= 0 || pi >= len(toVol) {
+					if pi < 0 || pi >= len(toVol) {
 						continue
 					}
 					if vi := toVol[pi]; vi != 0 {
@@ -1277,9 +1393,6 @@ func buildSpongeRegion(sd *schemData, reg Region) (*Volume, error) {
 			break
 		}
 		pos += n
-		if pv == 0 {
-			continue
-		}
 		fy := cell / layer
 		rem := cell % layer
 		fz := rem / fullW
@@ -1357,12 +1470,27 @@ func (s *SchemSource) Size() (int, int, int) { return s.w, s.h, s.l }
 func (s *SchemSource) Stat() (int, int) {
 	total := s.w * s.h * s.l
 	if s.sd.isSponge {
+		_, toVol := spongePalette(s.sd)
+		isNonAir := func(v uint32) bool { return int(v) < len(toVol) && toVol[v] != 0 }
 		nonAir := 0
 		if idx := s.sd.spongeIndices(); idx != nil {
 			for _, v := range idx {
-				if v != 0 {
+				if isNonAir(uint32(v)) {
 					nonAir++
 				}
+			}
+			return nonAir, total
+		}
+		// 体积太大没缓存下标：顺序扫一遍 varint 流
+		pos := 0
+		for {
+			v, n := readVarint(s.sd.blockData, pos)
+			if n <= 0 {
+				break
+			}
+			pos += n
+			if isNonAir(v) {
+				nonAir++
 			}
 		}
 		return nonAir, total
@@ -1387,9 +1515,13 @@ func (s *SchemSource) Region(reg Region) (*Volume, error) {
 
 // Info 返回只含尺寸信息的 Volume（打印用）
 func (s *SchemSource) Info() *Volume {
+	format := "MCEdit .schematic"
+	if s.sd.isSponge {
+		format = "Sponge .schem"
+	}
 	return &Volume{
 		Width: s.w, Height: s.h, Length: s.l,
-		Format:  "MCEdit .schematic",
+		Format:  format,
 		Offset:  [3]int{int(s.sd.offX), int(s.sd.offY), int(s.sd.offZ)},
 		Palette: []string{""},
 	}

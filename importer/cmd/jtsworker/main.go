@@ -44,7 +44,7 @@ import (
 )
 
 // Worker 版本
-const workerVersion = "1.1.3"
+const workerVersion = "1.1.4"
 
 // apiResp 轮询接口的返回
 type apiResp struct {
@@ -129,10 +129,7 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	bin := *jtsBin
-	if bin == "" {
-		bin = defaultJTSBin()
-	}
+	bin := resolveJTSBin(*jtsBin)
 	wd := *workDir
 	if wd == "" {
 		wd = filepath.Join(os.TempDir(), "jtsworker")
@@ -212,23 +209,68 @@ func normalizeAPI(s string) string {
 	return s
 }
 
-// defaultJTSBin 与 worker 同目录的 jtsbuild
+// defaultJTSBin 与 worker 同目录的 jtsbuild（返回绝对路径）
 func defaultJTSBin() string {
-	exe, err := os.Executable()
-	dir := "."
-	if err == nil {
-		dir = filepath.Dir(exe)
-	}
 	name := "jtsbuild"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	p := filepath.Join(dir, name)
-	// 开发环境：worker 在 cmd/jtsworker 下 go run 时同目录没有，退回 PATH 里的
-	if _, err := os.Stat(p); err == nil {
+	exe, err := os.Executable()
+	if err == nil {
+		if abs, aerr := filepath.Abs(exe); aerr == nil {
+			exe = abs
+		}
+		if real, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+			exe = real
+		}
+		p := filepath.Join(filepath.Dir(exe), name)
+		if _, serr := os.Stat(p); serr == nil {
+			return p
+		}
+	}
+	// 开发环境 / 单独放在 PATH 里：退回 PATH 查找
+	if p, lerr := exec.LookPath(name); lerr == nil {
+		if abs, aerr := filepath.Abs(p); aerr == nil {
+			return abs
+		}
 		return p
 	}
 	return name
+}
+
+// resolveJTSBin 把 -jts 的值收敛成绝对路径（或 PATH 里能找到的裸命令名）。
+//
+// 为什么必须转绝对路径：runImport 会把子进程的工作目录切到任务下载目录
+// （cmd.Dir = 任务目录）。如果这里留着相对路径 —— 例如 GitHub Actions 里传的
+// -jts ./bin/jtsbuild —— 子进程就会按任务目录去找 ./bin/jtsbuild，于是报：
+//
+//	fork/exec ./bin/jtsbuild: no such file or directory
+//
+// 所以要在 Worker 启动时、当前目录还是启动目录时就把相对路径转成绝对路径。
+func resolveJTSBin(bin string) string {
+	bin = strings.TrimSpace(bin)
+	if bin == "" {
+		return defaultJTSBin()
+	}
+	if filepath.IsAbs(bin) {
+		return bin
+	}
+	// 带路径分隔符的相对路径（./bin/jtsbuild、..\bin\jtsbuild.exe 等）：
+	// 按 Worker 启动时的当前目录转绝对路径
+	if strings.ContainsAny(bin, `/\`) {
+		if abs, err := filepath.Abs(bin); err == nil {
+			return abs
+		}
+		return bin
+	}
+	// 裸命令名（jtsbuild）：按 PATH 查找
+	if p, err := exec.LookPath(bin); err == nil {
+		if abs, aerr := filepath.Abs(p); aerr == nil {
+			return abs
+		}
+		return p
+	}
+	return bin
 }
 
 func logf(format string, args ...interface{}) {

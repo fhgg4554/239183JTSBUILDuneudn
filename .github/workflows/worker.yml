@@ -61,7 +61,7 @@ jobs:
           ./bin/jtsworker \
             -api "$JTS_API" \
             -key "$JTS_WORKER_KEY" \
-            -jts ./bin/jtsbuild \
+            -jts "$PWD/bin/jtsbuild" \
             -work work \
             -name "github-actions" \
             -interval 5s \
