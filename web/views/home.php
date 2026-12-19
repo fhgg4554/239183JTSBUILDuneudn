@@ -46,8 +46,7 @@ $ann = trim((string)setting('announcement', ''));
     <p class="muted">上传建筑文件后自动解析方块数、生成顶视平面图与 2.5D 预览；确认导入时才扣除积分。</p>
   </div>
   <div class="welcome-cta">
-    <a class="btn btn-primary btn-lg btn-glow" href="<?php echo h(page_url('lobby')); ?>">进入导入大厅 <span class="arrow">→</span></a>
-    <a class="btn btn-ghost btn-lg" href="<?php echo h(page_url('tasks')); ?>">我的导入</a>
+    <a class="btn btn-primary btn-lg btn-glow" href="<?php echo h(page_url('lobby')); ?>">开始导入 <span class="arrow">→</span></a>
   </div>
 </div>
 
@@ -55,7 +54,7 @@ $ann = trim((string)setting('announcement', ''));
   <div class="card stat-card" data-reveal style="--d:0ms">
     <div class="stat-label">积分余额</div>
     <div class="stat-value"><?php echo fmt_num($u['points']); ?></div>
-    <a class="stat-link" href="<?php echo h(page_url('redeem')); ?>">兑换激活码 →</a>
+    <a class="stat-link" href="<?php echo h(page_url('redeem')); ?>">积分兑换与流水 →</a>
     <span class="stat-ico">¤</span>
   </div>
   <div class="card stat-card" data-reveal style="--d:60ms">
@@ -73,7 +72,7 @@ $ann = trim((string)setting('announcement', ''));
   <div class="card stat-card stat-cta" data-reveal style="--d:180ms">
     <div class="stat-label">当前计费规则</div>
     <div class="stat-mini">≤<?php echo fmt_num($p['t1_max']); ?> 方块 <b><?php echo (int)$p['t1_points']; ?></b> 积分<br><?php echo fmt_num($p['t1_max']); ?>～<?php echo fmt_num($p['t2_max']); ?> <b><?php echo (int)$p['t2_points']; ?></b> 积分<br>&gt;<?php echo fmt_num($p['t2_max']); ?> 方块 <b><?php echo (int)$p['t3_base']; ?></b> 积分起</div>
-    <a class="stat-link" href="<?php echo h(page_url('redeem')); ?>">查看完整计费 →</a>
+    <span class="stat-ico">◈</span>
   </div>
 </div>
 
@@ -120,11 +119,6 @@ $ann = trim((string)setting('announcement', ''));
       <li><b>&gt; <?php echo fmt_num($p['t2_max']); ?> 方块</b><span><?php echo (int)$p['t3_base']; ?> 积分起，其后每 <?php echo fmt_num($p['step_blocks']); ?> 方块 +<?php echo (int)$p['step_points']; ?> 积分（不足按一份计）</span></li>
     </ul>
     <p class="muted small">计费依据：上传文件解析出的<b>非空气方块数</b>。解析完成后会先展示费用与建筑预览，确认导入时才扣除积分；导入失败或取消会自动退回。</p>
-    <div class="quick-links">
-      <a class="quick" href="<?php echo h(page_url('lobby')); ?>"><b>导入大厅</b><span>上传建筑 · 查看预览</span></a>
-      <a class="quick" href="<?php echo h(page_url('tasks')); ?>"><b>我的导入</b><span>进度与结果</span></a>
-      <a class="quick" href="<?php echo h(page_url('tickets')); ?>"><b>工单中心</b><span>遇到问题找我们</span></a>
-    </div>
   </div>
 </div>
 <?php layout_footer(); ?>

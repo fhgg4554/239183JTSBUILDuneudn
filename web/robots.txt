@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /JTSBuildAdmin/
+Disallow: /data/
+Disallow: /lib/
+Disallow: /views/
+Disallow: /vendor/
+
+Sitemap: https://build.bilibil.eu.cc/sitemap.xml

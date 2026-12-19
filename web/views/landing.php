@@ -192,7 +192,7 @@ layout_header($pageTitle, 'landing', array('landing' => true));
   <div class="hero-bg" aria-hidden="true"><span class="blob blob-1"></span><span class="blob blob-2"></span><span class="blob blob-3"></span><span class="grid-fade"></span></div>
   <div class="hero-inner">
     <div class="hero-copy">
-      <div class="hero-badge anim-up"><span class="live-dot<?php echo $on ? ' on' : ''; ?>"></span>网易我的世界 · 建筑导入云平台 <b>v<?php echo h(JTS_WEB_VERSION); ?></b></div>
+      <div class="hero-badge anim-up"><span class="live-dot<?php echo $on ? ' on' : ''; ?>"></span>网易我的世界 · 建筑导入云平台 <b>web V<?php echo h(JTS_WEB_VERSION); ?></b></div>
       <h1 class="hero-title anim-up" style="--d:60ms">把你的建筑作品<br><span class="grad-text">一键导入</span>我的世界</h1>
       <p class="hero-sub anim-up" style="--d:120ms">上传 <code>.bdx</code> / <code>.schematic</code> / <code>.mcworld</code> 等建筑文件，平台自动解析方块数、生成可交互的建筑预览，再由机器人自动进服完成导入——租赁服与联机大厅（<b>6 位房间号</b>）都支持。</p>
       <div class="hero-cta anim-up" style="--d:180ms">

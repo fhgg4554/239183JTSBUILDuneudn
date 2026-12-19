@@ -38,6 +38,19 @@
     var c = hexToRgb(hex);
     return 'rgb(' + Math.round(c[0] + (255 - c[0]) * t) + ',' + Math.round(c[1] + (255 - c[1]) * t) + ',' + Math.round(c[2] + (255 - c[2]) * t) + ')';
   }
+  /** 当前是否为深色主题（与 style.css 的 html[data-theme="dark"] 对应） */
+  function isDarkTheme() {
+    return doc.documentElement.getAttribute('data-theme') === 'dark';
+  }
+  /** 向深色画布背景混合（深色主题下表示「当前高度层以上被隐藏」的部分） */
+  function mixDark(hex, t) {
+    var c = hexToRgb(hex);
+    var bg = [12, 24, 19];
+    return 'rgb(' + Math.round(c[0] + (bg[0] - c[0]) * t) + ',' + Math.round(c[1] + (bg[1] - c[1]) * t) + ',' + Math.round(c[2] + (bg[2] - c[2]) * t) + ')';
+  }
+  function aboveFill(hex) {
+    return isDarkTheme() ? mixDark(hex, 0.62) : mixWhite(hex, 0.84);
+  }
 
   /* ---------- 数据校验 ---------- */
   function normalize(raw) {
@@ -111,29 +124,29 @@
         if (ci <= 0) { continue; }
         var hex = d.p[ci - 1] ? d.p[ci - 1].c : '#8d9aa5';
         var above = d.y[idx] > layer;
-        ctx.fillStyle = above ? mixWhite(hex, 0.84) : hex;
+        ctx.fillStyle = above ? aboveFill(hex) : hex;
         ctx.fillRect(ox + gx * cell, oy + gz * cell, cell + 0.6, cell + 0.6);
       }
     }
     if (cell >= 6) {
-      ctx.strokeStyle = 'rgba(15,60,40,.06)';
+      ctx.strokeStyle = isDarkTheme() ? 'rgba(255,255,255,.06)' : 'rgba(15,60,40,.06)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (var gx2 = 0; gx2 <= rw; gx2++) { ctx.moveTo(ox + gx2 * cell + 0.5, oy); ctx.lineTo(ox + gx2 * cell + 0.5, oy + rl * cell); }
       for (var gz2 = 0; gz2 <= rl; gz2++) { ctx.moveTo(ox, oy + gz2 * cell + 0.5); ctx.lineTo(ox + rw * cell, oy + gz2 * cell + 0.5); }
       ctx.stroke();
     }
-    ctx.strokeStyle = 'rgba(22,163,74,.35)';
+    ctx.strokeStyle = isDarkTheme() ? 'rgba(74,222,128,.45)' : 'rgba(22,163,74,.35)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(ox - 0.5, oy - 0.5, rw * cell + 1, rl * cell + 1);
     if (hover && hover.x >= 0) {
       var hgx = Math.floor((hover.x - ox) / cell);
       var hgz = Math.floor((hover.y - oy) / cell);
       if (hgx >= 0 && hgz >= 0 && hgx < rw && hgz < rl) {
-        ctx.strokeStyle = '#0b3d24';
+        ctx.strokeStyle = isDarkTheme() ? '#bbf7d0' : '#0b3d24';
         ctx.lineWidth = 2;
         ctx.strokeRect(ox + hgx * cell, oy + hgz * cell, cell, cell);
-        ctx.fillStyle = 'rgba(255,255,255,.22)';
+        ctx.fillStyle = isDarkTheme() ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.22)';
         ctx.fillRect(ox + hgx * cell, oy + hgz * cell, cell, cell);
       }
     }
@@ -223,10 +236,10 @@
       ctx.lineTo(cx, topY + halfH);
       ctx.lineTo(cx - halfW, topY);
       ctx.closePath();
-      ctx.fillStyle = c.over ? mixWhite(hex, 0.45) : shade(hex, 0.10);
+      ctx.fillStyle = c.over ? (isDarkTheme() ? mixDark(hex, 0.55) : mixWhite(hex, 0.45)) : shade(hex, 0.10);
       ctx.fill();
       if (drawEdge) {
-        ctx.strokeStyle = 'rgba(8,40,26,.12)';
+        ctx.strokeStyle = isDarkTheme() ? 'rgba(0,0,0,.32)' : 'rgba(8,40,26,.12)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(cx, topY - halfH);
@@ -239,8 +252,13 @@
     }
     // 底部柔光阴影
     var g = ctx.createRadialGradient(W / 2, H - 24, 4, W / 2, H - 24, W * 0.42);
-    g.addColorStop(0, 'rgba(15,90,50,.10)');
-    g.addColorStop(1, 'rgba(15,90,50,0)');
+    if (isDarkTheme()) {
+      g.addColorStop(0, 'rgba(0,0,0,.34)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+    } else {
+      g.addColorStop(0, 'rgba(15,90,50,.10)');
+      g.addColorStop(1, 'rgba(15,90,50,0)');
+    }
     ctx.fillStyle = g;
     ctx.fillRect(0, H - 70, W, 70);
     return { ox: ox, oy: oy, halfW: halfW, halfH: halfH, vUnit: vUnit };
@@ -459,6 +477,11 @@
     // 首帧（数据为静态时）稍作延迟以让布局稳定
     setTimeout(fullRedraw, isDemo ? 60 : 0);
 
+    // 主题切换后按新配色重绘（深色主题下隐藏层与网格线使用深色混合）
+    doc.addEventListener('jts:themechange', function () {
+      try { fullRedraw(); } catch (err) {}
+    });
+
     return { destroy: function () {} };
   }
 
@@ -521,6 +544,9 @@
   function boot() {
     bootHero();
     bootMounts();
+    doc.addEventListener('jts:themechange', function () {
+      try { bootHero(); } catch (err) {}
+    });
   }
   if (doc.readyState === 'loading') {
     doc.addEventListener('DOMContentLoaded', boot);

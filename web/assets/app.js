@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JTS Build Web · 交互脚本 app.js（v1.1.0）
+   JTS Build Web · 交互脚本 app.js（v1.1.1）
    无第三方依赖；所有增强都在服务端渲染可用之后叠加，不阻塞关键操作。
    ========================================================================== */
 (function () {
@@ -12,6 +12,56 @@
   function $(sel, ctx) { return (ctx || doc).querySelector(sel); }
   function $all(sel, ctx) { return Array.prototype.slice.call((ctx || doc).querySelectorAll(sel)); }
   function on(el, ev, fn, opts) { if (el) el.addEventListener(ev, fn, opts || false); }
+
+  /* ---------- 浅色 / 深色主题切换（持久化到 localStorage，未选择时跟随系统） ---------- */
+  var THEME_KEY = 'jts-theme';
+  var themeMeta = doc.getElementById('jts-theme-color');
+  function getTheme() { return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'; }
+  function syncThemeUI() {
+    var t = getTheme();
+    root.style.colorScheme = t;
+    if (themeMeta) themeMeta.setAttribute('content', t === 'dark' ? '#0a1410' : '#f6fbf8');
+    $all('[data-theme-toggle]').forEach(function (b) {
+      var label = t === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+      b.setAttribute('aria-label', label);
+      b.setAttribute('title', label);
+      b.setAttribute('aria-pressed', t === 'dark' ? 'true' : 'false');
+    });
+  }
+  function notifyTheme(t) {
+    try {
+      if (typeof window.CustomEvent === 'function') {
+        doc.dispatchEvent(new CustomEvent('jts:themechange', { detail: { theme: t } }));
+      }
+    } catch (err) { /* 忽略旧浏览器 */ }
+  }
+  function applyTheme(t, persist) {
+    t = t === 'dark' ? 'dark' : 'light';
+    root.setAttribute('data-theme', t);
+    if (persist) {
+      try { localStorage.setItem(THEME_KEY, t); } catch (err) { /* 隐私模式忽略 */ }
+    }
+    syncThemeUI();
+    notifyTheme(t);
+  }
+  doc.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-theme-toggle]') : null;
+    if (!btn) return;
+    applyTheme(getTheme() === 'dark' ? 'light' : 'dark', true);
+  });
+  syncThemeUI();
+  if (window.matchMedia) {
+    try {
+      var themeMq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onSystemTheme = function (ev) {
+        var saved = null;
+        try { saved = localStorage.getItem(THEME_KEY); } catch (err) {}
+        if (saved !== 'dark' && saved !== 'light') applyTheme(ev.matches ? 'dark' : 'light', false);
+      };
+      if (themeMq.addEventListener) themeMq.addEventListener('change', onSystemTheme);
+      else if (themeMq.addListener) themeMq.addListener(onSystemTheme);
+    } catch (err) { /* 忽略 */ }
+  }
 
   /* ---------- 顶栏滚动阴影 ---------- */
   var header = $('#site-header');
@@ -295,11 +345,16 @@
     });
   });
 
-  /* ---------- 移动端菜单 / 顶部下拉：点击外部关闭 ---------- */
+  /* ---------- 移动端菜单 / 账户下拉：点击外部或按 ESC 关闭 ---------- */
   doc.addEventListener('click', function (e) {
-    $all('details.mobile-menu[open]').forEach(function (d) {
+    $all('details.mobile-menu[open], details.account-menu[open]').forEach(function (d) {
       if (!d.contains(e.target)) d.removeAttribute('open');
     });
+  });
+  doc.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' || e.key === 'Esc') {
+      $all('details.mobile-menu[open], details.account-menu[open]').forEach(function (d) { d.removeAttribute('open'); });
+    }
   });
 
   /* ---------- 管理后台侧边栏（小屏抽屉） ---------- */

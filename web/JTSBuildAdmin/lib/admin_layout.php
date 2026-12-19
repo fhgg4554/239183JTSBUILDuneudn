@@ -47,10 +47,11 @@ function admin_layout_header($title, $active = 'admin')
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<?php echo theme_boot_script(); ?>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title><?php echo h($title); ?> · 管理后台 · <?php echo h($site); ?></title>
-<meta name="theme-color" content="#15803d">
+<meta name="theme-color" content="#f6fbf8" id="jts-theme-color">
 <link rel="icon" type="image/png" href="<?php echo h($base); ?>/assets/favicon.png">
 <link rel="stylesheet" href="<?php echo h(asset_url('style.css')); ?>">
 <link rel="stylesheet" href="<?php echo h($base); ?>/JTSBuildAdmin/assets/admin.css?v=<?php echo h(JTS_WEB_VERSION); ?>">
@@ -88,7 +89,8 @@ function admin_layout_header($title, $active = 'admin')
       <button class="admin-menu-btn" type="button" data-admin-menu aria-label="展开或收起菜单"><span></span><span></span><span></span></button>
       <div class="admin-top-title"><?php echo h($title); ?></div>
       <div class="admin-top-right">
-        <a class="points-chip" href="<?php echo h(admin_url('admin')); ?>" title="当前登录账号"><span class="pts-dot"></span><?php echo h($u ? $u['username'] : 'admin'); ?> · 管理员</a>
+        <?php echo theme_toggle_html(); ?>
+        <a class="points-chip" href="<?php echo h(page_url('profile')); ?>" title="当前登录账号"><span class="pts-dot"></span><?php echo h($u ? $u['username'] : 'admin'); ?> · 管理员</a>
       </div>
     </header>
     <div class="admin-content">
@@ -110,6 +112,10 @@ function admin_layout_footer()
 {
     ?>
     </div><!-- /.admin-content -->
+    <footer class="admin-foot">
+      <span>&copy; <?php echo date('Y'); ?> <?php echo h(setting('site_name', 'JTS Build')); ?> · 管理后台</span>
+      <span class="footer-ver">web V<?php echo h(JTS_WEB_VERSION); ?></span>
+    </footer>
   </div><!-- /.admin-main -->
 </div><!-- /.admin-shell -->
 <script src="<?php echo h(asset_url('app.js')); ?>" defer></script>

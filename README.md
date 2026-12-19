@@ -4,7 +4,7 @@
 
 本仓库同时是**云托管部署源**（`web/`）与**GitHub Actions 版 Worker**（`.github/workflows/worker.yml`）的载体：**不需要常开的电脑，也不需要 SSH**。
 
-> **当前版本 v1.1.0（Worker 1.1.2）**：白绿简洁官网 + 介绍首页（`landing`）、**6 位数字联机大厅房间号**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
+> **当前版本 v1.1.1（Worker 1.1.2）**：白绿简洁官网 + 介绍首页（`landing`）、**6 位数字联机大厅房间号**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP 或用私有 `data/smtp.json` 接入）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流；v1.1.1 新增**全站浅色 / 深色主题切换**、**统一主入口导航与账户菜单**、修复页脚 Logo 变形、版本号统一 `web V1.1.1`、官网域名统一为 `https://build.bilibil.eu.cc/`。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
 
 ## 组件
 
@@ -26,11 +26,11 @@
 
 ### 方式 A：PHP 虚拟主机 / 支持 PHP 的云托管（推荐）
 
-1. 站点根目录指向本仓库的 `web/` 目录（或把 `web/` 里的**全部内容**上传到站点目录，**含 `JTSBuildAdmin/`、`vendor/`、`router.php`、`data/`**；子目录如 `/JTS-Build/` 也可，路径自动识别）。
+1. 站点根目录指向本仓库的 `web/` 目录（或把 `web/` 里的**全部内容**上传到站点根目录，**含 `JTSBuildAdmin/`、`vendor/`、`router.php`、`robots.txt`、`sitemap.xml`、`data/`**；线上官网为 `https://build.bilibil.eu.cc/`，子目录部署同样自动识别）。
 2. 要求：**PHP 7.0 及以上**（实测 8.3；不依赖 curl、mbstring 扩展）、无需数据库；`web/data/` 对 PHP 可写。
    推荐扩展：`gd`（Gregwar/Captcha 图形验证码，缺 FreeType 时验证码不可用）、`openssl`（SMTP SSL/TLS 发信）；`mbstring` 有内置兜底。
 3. 上传大小：站点 `php.ini` 的 `upload_max_filesize` ≥ 200M、`post_max_size` ≥ 210M（后台「系统设置」可看到当前值；也可在后台调小单文件上限）。
-4. **上线后到「管理后台 → 系统设置 → 邮件服务」配置 SMTP 并点「发送测试邮件」**——v1.1.0 起注册必须邮箱验证码（后台「注册与安全」可调开关与验证码参数）。
+4. **上线后到「管理后台 → 系统设置 → 邮件服务」配置 SMTP 并点「发送测试邮件」**（或在 `web/data/smtp.json` 放置私有 SMTP 配置，优先级更高且授权码不入库、不显示）——注册必须邮箱验证码（后台「注册与安全」可调开关与验证码参数）。
 5. 保护数据与代码目录（内含机器人凭据、用户、任务）：
    - Apache：仓库自带的 `web/data/.htaccess`、`lib/`、`views/`、`vendor/`、`JTSBuildAdmin/lib|views` 的 `.htaccess` 自动生效；
    - **Nginx：必须手动添加** `location ~ ^/(data|lib|vendor|views)/ { deny all; }` 与 `location ~ ^/JTSBuildAdmin/(lib|views)/ { deny all; }`；
@@ -59,13 +59,13 @@
 ### 一次性设置（GitHub 网页上点几下）
 
 1. 打开仓库 **Settings → Secrets and variables → Actions**：
-   - **Variables** 标签 → *New repository variable*：名称 `JTS_API`，值 = 你的平台地址（到 `index.php` 所在目录，**不带** `api.php`，例如 `https://jts.example.com` 或 `https://example.com/jts`）。
+   - **Variables** 标签 → *New repository variable*：名称 `JTS_API`，值 = 你的平台地址（到 `index.php` 所在目录，**不带** `api.php`，当前线上为 `https://build.bilibil.eu.cc`）。
    - **Secrets** 标签 → *New repository secret*：名称 `JTS_WORKER_KEY`，值 = 平台「管理后台 → 系统设置」里显示的 **Worker Key**。
 2. 打开仓库 **Actions** 标签 → 左侧 **JTS Worker** → **Run workflow**（分支 `main`）→ 运行变绿即部署成功；此时平台首页/系统设置里的「执行器」显示在线。
 3. 让平台自动唤醒（推荐，秒级响应）：平台「管理后台 → 系统设置 → **GitHub Actions 自动唤醒**」：
    - 勾选「启用自动唤醒」；
-   - GitHub 仓库填 `fhgg4554/JTSBuild`，工作流 `worker.yml`，分支 `main`；
-   - GitHub 令牌：在 GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** 新建，Repository access 只选 `JTSBuild`，权限给 **Actions: Read and write**（Classic 令牌则勾 `repo` + `workflow`）；粘贴后保存，再点「立即触发一次（测试）」验证。
+   - GitHub 仓库填 `fhgg4554/239183JTSBUILDuneudn`（原 `fhgg4554/JTSBuild` 已迁移），工作流 `worker.yml`，分支 `main`；
+   - GitHub 令牌：在 GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** 新建，Repository access 只选 `239183JTSBUILDuneudn`，权限给 **Actions: Read and write**（Classic 令牌则勾 `repo` + `workflow`）；粘贴后保存，再点「立即触发一次（测试）」验证。
    - 令牌只保存在你的平台 `data/settings.json`，不会进入本仓库。
 
 ### 触发方式汇总
@@ -120,14 +120,15 @@ go build -o ..\bin\jtsworker.exe .\cmd\jtsworker
 示例：3,000→1；5,000→1；5,001→3；10,000→3；10,001→8；20,000→8；20,001→11；167,314→53。  
 积分通过激活码兑换或管理员调整；确认导入时扣费并占住机器人，失败/取消自动退回。
 
-## 五、安全约定（v1.1.0 增强）
+## 五、安全约定（v1.1.1）
 
 - `web/data/` 是运行时数据目录，已写入 `.gitignore`，**不会提交到仓库**；首次部署自动生成。升级时**不要覆盖 `web/data/`**（仅整目录覆盖其余文件）。
-- 不要把真实令牌、Worker Key、SMTP 密码、机器人 Cookie / user-token 写进代码或提交记录；这些只在平台后台填写并保存在 `data/settings.json` / `data/bots.json`。
+- 不要把真实令牌、Worker Key、SMTP 密码、机器人 Cookie / user-token 写进代码或提交记录；这些只在平台后台填写并保存在 `data/settings.json` / `data/bots.json`。**私有 SMTP 文件 `web/data/smtp.json` 同样已被 `.gitignore` 忽略且外网不可访问（403），请勿强制加入 git**。
 - 管理员默认密码 `admin888`，部署后请立刻修改；Worker Key 可在后台一键重置。
 - 全站 POST 动作带 CSRF + **一次性表单令牌 `_ft`**（提交一次即作废，防重复提交/重放）；注册、发验证码、上传、确认导入、兑换、改密等均有频率限制。
 - 注册：邮箱验证码（6 位、SHA-256 存储、默认 10 分钟有效、一次性、错 5 次作废）+ Gregwar/Captcha 图形验证码（发送验证码前必须通过）；登录连续失败达到阈值要求图形验证码、超过上限临时锁定 15 分钟。
 - 会话：HttpOnly + SameSite=Lax Cookie、UA 指纹绑定、2 小时空闲超时、登录/注册/退出重建会话 ID；响应带 nosniff / X-Frame-Options / Referrer-Policy / CSP。
 - 联机大厅房间号只接受 `@` + 6 位数字（导入器 `parseTarget` 与网页 `validate_target` 一致）；租赁服为 `#` + 8 位数字。
+- 官网对外地址统一为 `https://build.bilibil.eu.cc/`：模板输出 `canonical` / `og:url`、`robots.txt`、`sitemap.xml` 均使用该域名（后台可改 `site_url`）；如更换域名请同步更新后台「官网域名」与仓库 Variables `JTS_API`。
 
 更多细节见 [`docs/使用说明.md`](docs/使用说明.md)。

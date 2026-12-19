@@ -1,6 +1,6 @@
 <?php
 /**
- * JTS Build Web —— 核心函数库（v1.1.0）
+ * JTS Build Web —— 核心函数库（v1.1.1）
  * 兼容 PHP 7.0+；关键操作全部服务端渲染 + 表单 POST。
  */
 if (!defined('JTS_ROOT')) {
@@ -9,7 +9,9 @@ if (!defined('JTS_ROOT')) {
 }
 require_once __DIR__ . '/store.php';
 
-define('JTS_WEB_VERSION', '1.1.0');
+define('JTS_WEB_VERSION', '1.1.1');
+/** 官网规范域名（不含末尾斜杠）；可在后台「站点信息」修改，用于 canonical / OG / sitemap 等对外地址 */
+define('JTS_DEFAULT_SITE_URL', 'https://build.bilibil.eu.cc');
 
 /* ------------------------------------------------------------------ */
 /* 会话                                                                 */
@@ -83,11 +85,39 @@ function is_https()
     return false;
 }
 
-/** 站点根地址（不含末尾 /） */
+/** 站点根地址（当前请求实际访问地址，用于表单跳转与资源引用） */
 function site_base()
 {
     $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost';
     return (is_https() ? 'https' : 'http') . '://' . $host . base_path();
+}
+
+/** 官网对外规范地址（canonical / OG / sitemap 使用；默认 https://build.bilibil.eu.cc） */
+function public_site_base()
+{
+    $u = trim((string)setting('site_url', JTS_DEFAULT_SITE_URL));
+    if ($u === '') {
+        $u = JTS_DEFAULT_SITE_URL;
+    }
+    return rtrim($u, '/') . base_path();
+}
+
+/** 规范页面地址（带域名；兼容部署在子目录的情况） */
+function canonical_url($p = 'landing', $params = array())
+{
+    $root = rtrim((string)setting('site_url', JTS_DEFAULT_SITE_URL), '/');
+    if ($root === '') {
+        $root = JTS_DEFAULT_SITE_URL;
+    }
+    if ($p === '' || ($p === 'landing' && count($params) === 0)) {
+        return $root . base_path() . '/';
+    }
+    $rel = page_url($p, $params);
+    $bp = base_path();
+    if ($bp !== '' && strpos($rel, $bp) === 0) {
+        $rel = substr($rel, strlen($bp));
+    }
+    return $root . $bp . $rel;
 }
 
 /** 前台页面地址（根相对路径，任何目录下都能用） */
@@ -145,6 +175,7 @@ function default_settings()
     return array(
         'site_name' => 'JTS Build',
         'site_sub' => '网易我的世界 · 建筑导入云平台',
+        'site_url' => JTS_DEFAULT_SITE_URL,
         'worker_key' => '',
         'announcement' => '',
         'register_points' => 0,
@@ -187,6 +218,39 @@ function default_settings()
     );
 }
 
+/**
+ * 私有 SMTP 覆盖配置（data/smtp.json，优先级高于后台保存的设置）。
+ * data/ 目录由 .htaccess 与 router.php 双重禁止外网访问；该文件不进入上传包与 git，
+ * 便于在不上传/不显示授权码的情况下接入邮件服务。后台保存设置时不会把它写回 settings.json。
+ */
+function private_smtp_overrides()
+{
+    static $ov = null;
+    if ($ov !== null) {
+        return $ov;
+    }
+    $ov = array();
+    $f = data_dir() . '/smtp.json';
+    if (is_file($f)) {
+        $j = json_decode((string)@file_get_contents($f), true);
+        if (is_array($j)) {
+            foreach (array('mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_from_name', 'smtp_timeout') as $k) {
+                if (isset($j[$k]) && $j[$k] !== '') {
+                    $ov[$k] = $j[$k];
+                }
+            }
+        }
+    }
+    return $ov;
+}
+
+/** 私有 SMTP 覆盖是否生效 */
+function private_smtp_active()
+{
+    $ov = private_smtp_overrides();
+    return !empty($ov['smtp_host']);
+}
+
 /** 读取设置（带进程内缓存） */
 function settings()
 {
@@ -207,6 +271,11 @@ function settings()
     }
     $s += $def;
     $s['price'] = array_merge($def['price'], isset($s['price']) && is_array($s['price']) ? $s['price'] : array());
+    // 私有 SMTP 文件覆盖（不落盘到 settings.json）
+    $ov = private_smtp_overrides();
+    if (!empty($ov)) {
+        $s = array_merge($s, $ov);
+    }
     $GLOBALS['__jts_settings'] = $s;
     return $s;
 }
@@ -217,13 +286,21 @@ function setting($key, $default = null)
     return isset($s[$key]) ? $s[$key] : $default;
 }
 
-/** 写设置（合并） */
+/** 写设置（合并；私有 SMTP 覆盖的键不会落入 settings.json） */
 function save_settings($new)
 {
+    $ov = private_smtp_overrides();
+    foreach ($ov as $k => $v) {
+        unset($new[$k]);
+    }
     $s = array_merge(settings(), $new);
-    store_write('settings', $s);
-    $GLOBALS['__jts_settings'] = $s;
-    return $s;
+    $toStore = $s;
+    foreach ($ov as $k => $v) {
+        unset($toStore[$k]);
+    }
+    store_write('settings', $toStore);
+    $GLOBALS['__jts_settings'] = array_merge($toStore, $ov);
+    return $GLOBALS['__jts_settings'];
 }
 
 /* ------------------------------------------------------------------ */

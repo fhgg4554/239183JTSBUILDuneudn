@@ -63,7 +63,7 @@ $checks = array(
 <div class="admin-page-head">
   <div>
     <h1>控制台</h1>
-    <p class="muted">平台运行概况与常用入口。当前 Web v<?php echo h(JTS_WEB_VERSION); ?> · PHP <?php echo h(PHP_VERSION); ?></p>
+    <p class="muted">平台运行概况与常用入口。当前 Web V<?php echo h(JTS_WEB_VERSION); ?> · PHP <?php echo h(PHP_VERSION); ?></p>
   </div>
   <div class="admin-head-actions">
     <a class="btn btn-primary btn-glow" href="<?php echo h(admin_url('admin_settings')); ?>">系统设置</a>

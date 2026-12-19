@@ -628,9 +628,19 @@ function act_admin_settings_save()
     if ($siteName === '') {
         $siteName = 'JTS Build';
     }
+    $siteUrl = trim(post_val('site_url', JTS_DEFAULT_SITE_URL));
+    $siteUrl = preg_replace('#/+$#', '', $siteUrl);
+    if ($siteUrl !== '' && !preg_match('#^https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~/\-]*)?$#', $siteUrl)) {
+        flash('err', '站点域名格式不正确（示例：https://build.bilibil.eu.cc）');
+        redirect_to($back);
+    }
+    if ($siteUrl === '') {
+        $siteUrl = JTS_DEFAULT_SITE_URL;
+    }
     $new = array(
         'site_name' => $siteName,
         'site_sub' => u_sub(post_val('site_sub'), 0, 80),
+        'site_url' => u_sub($siteUrl, 0, 120),
         'announcement' => u_sub(post_val('announcement'), 0, 500),
         'register_points' => max(0, min(100000, (int)post_val('register_points', '0'))),
         'max_upload_mb' => max(1, min(2048, (int)post_val('max_upload_mb', '200'))),
@@ -703,7 +713,11 @@ function act_admin_mail_save()
         $new['smtp_pass'] = '';
     }
     save_settings($new);
-    flash('ok', '邮件服务配置已保存' . (mail_configured() ? '，现在可以发送邮箱验证码了' : '（还需填写 SMTP 主机与发件邮箱才能发信）'));
+    if (private_smtp_active()) {
+        flash('ok', '已保存，但当前检测到私有配置文件 data/smtp.json，SMTP 实际以该文件为准（敏感值不会显示或写入 settings.json）');
+    } else {
+        flash('ok', '邮件服务配置已保存' . (mail_configured() ? '，现在可以发送邮箱验证码了' : '（还需填写 SMTP 主机与发件邮箱才能发信）'));
+    }
     redirect_to($back);
 }
 

@@ -33,14 +33,6 @@ $emailVerified = !empty($u['email_verified']);
       <tr><th>上次登录</th><td><?php echo fmt_time($u['last_login']); ?></td></tr>
     </table>
     <p class="muted small">邮箱在注册时通过验证码校验后绑定，作为账号归属凭证，不支持自行修改；如需变更请联系管理员。</p>
-
-    <h3 class="mt-24">常用入口</h3>
-    <div class="quick-links">
-      <a class="quick" href="<?php echo h(page_url('lobby')); ?>"><b>导入大厅</b><span>上传建筑文件并提交导入</span></a>
-      <a class="quick" href="<?php echo h(page_url('tasks')); ?>"><b>我的导入</b><span>查看任务进度与结果</span></a>
-      <a class="quick" href="<?php echo h(page_url('redeem')); ?>"><b>积分中心</b><span>兑换激活码、查看流水</span></a>
-      <a class="quick" href="<?php echo h(page_url('tickets')); ?>"><b>工单中心</b><span>遇到问题提交工单</span></a>
-    </div>
   </div>
 
   <div class="card anim-up" style="--d:80ms" data-reveal>

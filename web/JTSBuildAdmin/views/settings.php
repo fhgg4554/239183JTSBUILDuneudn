@@ -53,6 +53,10 @@ $key = (string)setting('worker_key', '');
       </label>
     </div>
     <label class="field">
+      <span>官网域名（对外规范地址，用于 canonical / OG / 分享链接，不带末尾斜杠）</span>
+      <input type="url" name="site_url" maxlength="120" value="<?php echo h(setting('site_url', JTS_DEFAULT_SITE_URL)); ?>" placeholder="https://build.bilibil.eu.cc">
+    </label>
+    <label class="field">
       <span>全站公告（留空不显示，显示在用户首页顶部）</span>
       <textarea name="announcement" rows="2" maxlength="500" placeholder="例如：本周六凌晨 2:00-3:00 服务器维护"><?php echo h(setting('announcement', '')); ?></textarea>
     </label>
@@ -150,6 +154,9 @@ $key = (string)setting('worker_key', '');
     <h2>邮件服务（SMTP · PHPMailer）</h2>
     <span class="badge badge-<?php echo $mailReady ? 'green' : 'amber'; ?>"><?php echo $mailReady ? '已配置，可发送验证码' : '未配置 / 配置不完整'; ?></span>
   </div>
+  <?php if (private_smtp_active()) { ?>
+  <div class="note-box"><b>已接入私有配置：</b>检测到 <code>data/smtp.json</code>，SMTP 实际使用该文件中的配置（优先级高于下方表单）；授权码不会显示在本页面，也不会写入 <code>data/settings.json</code>。下方表单修改仅在删除该文件后生效。</div>
+  <?php } ?>
   <form method="post" action="<?php echo h(admin_url('admin_settings')); ?>" class="form" data-single-submit>
     <?php echo csrf_field(); ?>
     <input type="hidden" name="act" value="admin_mail_save">
@@ -253,7 +260,7 @@ $key = (string)setting('worker_key', '');
     <div class="form-row form-row-4">
       <label class="field field-span2">
         <span>仓库（用户名/仓库名）</span>
-        <input type="text" name="gh_repo" maxlength="120" value="<?php echo h(setting('gh_repo', '')); ?>" placeholder="例如 fhgg4554/JTSBuild">
+        <input type="text" name="gh_repo" maxlength="120" value="<?php echo h(setting('gh_repo', '')); ?>" placeholder="例如 fhgg4554/239183JTSBUILDuneudn">
       </label>
       <label class="field">
         <span>工作流文件</span>

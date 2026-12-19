@@ -19,7 +19,7 @@ if (preg_match('#/(data|lib|vendor|views|docs|deploy)(/|$)#i', $path)) {
     $blocked = true;
 } elseif (preg_match('#/\.(ht|git|env)#i', $path) || preg_match('#/\.[^/]+/#', $path)) {
     $blocked = true;
-} elseif (preg_match('#\.(md|json|log|bak|ini|sh|ya?ml|lock|sql|txt)$#i', $path)) {
+} elseif (preg_match('#\.(md|json|log|bak|ini|sh|ya?ml|lock|sql|txt)$#i', $path) && !preg_match('#^/robots\.txt$#i', $path)) {
     $blocked = true;
 }
 if ($blocked) {
