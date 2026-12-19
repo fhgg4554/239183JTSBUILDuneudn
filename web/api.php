@@ -222,8 +222,10 @@ switch ($action) {
             $ok = false;
             $error = $error !== '' ? $error : '文件里没有非空气方块';
         }
+        // v1.1.0：Worker 解析时回传建筑缩略预览（jtsbuild count -json -preview 96）
+        $pv = ($ok && isset($p['preview'])) ? preview_normalize($p['preview']) : null;
         $updated = false;
-        store_update('tasks', array(), function ($tasks) use ($id, $ok, $blocks, $w, $h, $l, $format, $error, &$updated) {
+        store_update('tasks', array(), function ($tasks) use ($id, $ok, $blocks, $w, $h, $l, $format, $error, $pv, &$updated) {
             $i = row_index($tasks, $id);
             if ($i < 0) {
                 return $tasks;
@@ -241,23 +243,35 @@ switch ($action) {
                 $t['format'] = $format;
                 $t['parse_error'] = '';
                 $t['points_cost'] = calc_points($blocks);
+                $t['has_preview'] = ($pv !== null);
+                $t['preview_at'] = $pv !== null ? time() : 0;
                 $t['status'] = 'awaiting_confirm';
                 $t['message'] = '解析完成：' . fmt_num($blocks) . ' 方块，需 ' . $t['points_cost'] . ' 积分，等待用户确认';
             } else {
                 $t['status'] = 'parse_failed';
                 $t['parse_error'] = $error !== '' ? $error : '解析失败';
+                $t['has_preview'] = false;
+                $t['preview_at'] = 0;
                 $t['message'] = '解析失败';
             }
             $tasks[$i] = $t;
             $updated = true;
             return $tasks;
         });
+        if ($updated) {
+            if ($ok && $pv !== null) {
+                preview_save($id, $pv);
+            } else {
+                preview_delete($id);
+            }
+        }
         $t = find_task($id);
         api_out(array(
             'ok' => $updated,
             'error' => $updated ? '' : '任务不存在或状态已变化',
             'status' => $t ? $t['status'] : '',
             'points_cost' => $t ? (int)$t['points_cost'] : 0,
+            'has_preview' => $t ? !empty($t['has_preview']) : false,
         ));
 
     /* -------------------------------------------------------------- */

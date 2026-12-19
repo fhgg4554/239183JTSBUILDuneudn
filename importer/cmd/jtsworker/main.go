@@ -44,7 +44,7 @@ import (
 )
 
 // Worker 版本
-const workerVersion = "1.1.1"
+const workerVersion = "1.1.2"
 
 // apiResp 轮询接口的返回
 type apiResp struct {
@@ -94,6 +94,8 @@ type countResult struct {
 	Length int    `json:"length"`
 	Format string `json:"format"`
 	Error  string `json:"error"`
+	// Preview 建筑缩略预览（jtsbuild count -preview 输出，原样回传给平台）
+	Preview interface{} `json:"preview,omitempty"`
 }
 
 // worker 运行配置
@@ -457,6 +459,9 @@ func (w *worker) handleParse(pt parseTask) {
 		"width": res.Width, "height": res.Height, "length": res.Length,
 		"format": res.Format, "error": res.Error,
 	}
+	if res.OK && res.Preview != nil {
+		payload["preview"] = res.Preview
+	}
 	var out map[string]interface{}
 	if err := w.postJSON("parse_result", payload, &out); err != nil {
 		logf("回传解析结果失败 #%d：%v", pt.ID, err)
@@ -473,7 +478,7 @@ func (w *worker) handleParse(pt parseTask) {
 func (w *worker) runCount(file string) countResult {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, w.jtsBin, "count", "-json", file)
+	cmd := exec.CommandContext(ctx, w.jtsBin, "count", "-json", "-preview", "96", file)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

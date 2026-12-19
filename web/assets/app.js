@@ -1,0 +1,313 @@
+/* ==========================================================================
+   JTS Build Web · 交互脚本 app.js（v1.1.0）
+   无第三方依赖；所有增强都在服务端渲染可用之后叠加，不阻塞关键操作。
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var doc = document;
+  var root = doc.documentElement;
+  root.classList.add('js');
+
+  function $(sel, ctx) { return (ctx || doc).querySelector(sel); }
+  function $all(sel, ctx) { return Array.prototype.slice.call((ctx || doc).querySelectorAll(sel)); }
+  function on(el, ev, fn, opts) { if (el) el.addEventListener(ev, fn, opts || false); }
+
+  /* ---------- 顶栏滚动阴影 ---------- */
+  var header = $('#site-header');
+  if (header) {
+    var onScroll = function () {
+      if (window.scrollY > 8) header.classList.add('scrolled');
+      else header.classList.remove('scrolled');
+    };
+    on(window, 'scroll', onScroll, { passive: true });
+    onScroll();
+  }
+
+  /* ---------- 导航切换进度条（跳转时约 0.85s 的流畅进度反馈） ---------- */
+  var navBar = $('#nav-progress');
+  function startNavProgress() {
+    if (navBar) {
+      navBar.classList.remove('run');
+      void navBar.offsetWidth;
+      navBar.classList.add('run');
+      navBar.style.opacity = '1';
+    }
+    var pg = $('#page-progress');
+    var pgb = $('#page-progress-bar');
+    if (pg && pgb) {
+      pg.hidden = false;
+      pgb.style.width = '12%';
+      setTimeout(function () { pgb.style.width = '68%'; }, 80);
+      setTimeout(function () { pgb.style.width = '88%'; }, 420);
+    }
+  }
+  doc.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    if (a.target === '_blank' || a.hasAttribute('download')) return;
+    var href = a.getAttribute('href') || '';
+    if (href === '' || href.charAt(0) === '#') {
+      if (href.length > 1) startNavProgress();
+      return;
+    }
+    if (/^(mailto:|tel:|javascript:)/i.test(href)) return;
+    if (a.origin && a.origin !== window.location.origin) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    startNavProgress();
+  });
+  // 浏览器后退缓存页面恢复时清理进度条
+  on(window, 'pageshow', function (ev) {
+    if (ev.persisted) {
+      var pg = $('#page-progress');
+      if (pg) pg.hidden = true;
+      if (navBar) { navBar.classList.remove('run'); navBar.style.opacity = '0'; }
+    }
+  });
+
+  /* ---------- 滚动揭示动画 ---------- */
+  var revealEls = $all('[data-reveal]');
+  if (revealEls.length) {
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) {
+            en.target.classList.add('reveal-in');
+            io.unobserve(en.target);
+          }
+        });
+      }, { threshold: 0.08, rootMargin: '0px 0px -36px 0px' });
+      revealEls.forEach(function (el) { io.observe(el); });
+    } else {
+      revealEls.forEach(function (el) { el.classList.add('reveal-in'); });
+    }
+  }
+
+  /* ---------- Flash 提示自动消失 ---------- */
+  function dismissFlash(el) {
+    if (!el || el.classList.contains('is-hiding')) return;
+    el.classList.add('is-hiding');
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 280);
+  }
+  $all('#flash-stack .flash').forEach(function (el, i) {
+    setTimeout(function () { dismissFlash(el); }, 6500 + i * 400);
+  });
+  doc.addEventListener('click', function (e) {
+    var x = e.target && e.target.closest ? e.target.closest('.flash-x') : null;
+    if (x) dismissFlash(x.closest('.flash'));
+  });
+
+  /* ---------- 表单：防重复提交（视觉锁定，不禁用按钮以保留其 name=value） ---------- */
+  $all('form[data-single-submit]').forEach(function (form) {
+    on(form, 'submit', function (e) {
+      if (form.getAttribute('data-submitted') === '1') {
+        e.preventDefault();
+        return false;
+      }
+      form.setAttribute('data-submitted', '1');
+      var btn = e.submitter || doc.activeElement;
+      if (btn && btn.tagName === 'BUTTON' && btn.type === 'submit') {
+        btn.classList.add('is-busy');
+      }
+      setTimeout(function () {
+        form.removeAttribute('data-submitted');
+        $all('button.is-busy', form).forEach(function (b) { b.classList.remove('is-busy'); });
+      }, 9000);
+    });
+  });
+
+  /* ---------- 危险操作确认 ---------- */
+  $all('form[data-confirm]').forEach(function (form) {
+    on(form, 'submit', function (e) {
+      var msg = form.getAttribute('data-confirm') || '确定执行该操作吗？';
+      if (!window.confirm(msg)) {
+        e.preventDefault();
+        return false;
+      }
+    });
+  });
+
+  /* ---------- 密码显示 / 隐藏 ---------- */
+  $all('[data-toggle-pass]').forEach(function (btn) {
+    on(btn, 'click', function () {
+      var wrap = btn.closest('.pass-wrap');
+      var input = wrap ? wrap.querySelector('[data-pass-input]') : null;
+      if (!input) return;
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.textContent = show ? '隐藏' : '显示';
+      input.focus();
+    });
+  });
+
+  /* ---------- 图形验证码刷新 ---------- */
+  $all('[data-captcha-refresh]').forEach(function (box) {
+    on(box, 'click', function () {
+      var img = box.querySelector('[data-captcha-img]');
+      if (!img) return;
+      var src = img.getAttribute('data-base-src');
+      if (!src) {
+        src = img.getAttribute('src') || '';
+        src = src.replace(/([?&])r=[^&]*/g, '$1').replace(/[?&]+$/, '');
+        img.setAttribute('data-base-src', src);
+      }
+      box.classList.add('refreshing');
+      img.setAttribute('src', src + (src.indexOf('?') === -1 ? '?' : '&') + 'r=' + Date.now());
+      var done = function () { box.classList.remove('refreshing'); img.removeEventListener('load', done); };
+      img.addEventListener('load', done);
+      setTimeout(done, 2500);
+    });
+  });
+
+  /* ---------- 邮箱验证码：发送冷却倒计时 + 有效期倒计时 ---------- */
+  function fmtSec(s) {
+    s = Math.max(0, Math.floor(s));
+    var m = Math.floor(s / 60);
+    var ss = s % 60;
+    return m + ' 分 ' + (ss < 10 ? '0' : '') + ss + ' 秒';
+  }
+  $all('[data-send-code]').forEach(function (btn) {
+    var left = parseInt(btn.getAttribute('data-left') || '0', 10) || 0;
+    var label = btn.getAttribute('data-label') || '发送验证码';
+    if (left <= 0) return;
+    var tick = function () {
+      if (left > 0) {
+        btn.disabled = true;
+        btn.textContent = '重新发送 (' + left + 's)';
+        left--;
+        setTimeout(tick, 1000);
+      } else {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    };
+    tick();
+  });
+  $all('[data-email-state] [data-exp]').forEach(function (el) {
+    var exp = parseInt(el.getAttribute('data-exp') || '0', 10) || 0;
+    if (exp <= 0) { el.textContent = '已失效，请重新发送'; return; }
+    var deadline = Date.now() + exp * 1000;
+    var tickE = function () {
+      var remain = Math.round((deadline - Date.now()) / 1000);
+      if (remain <= 0) { el.textContent = '已过期，请重新发送'; return; }
+      if (remain > 90) el.textContent = Math.ceil(remain / 60) + ' 分钟';
+      else el.textContent = fmtSec(remain);
+      setTimeout(tickE, 1000);
+    };
+    tickE();
+  });
+
+  /* ---------- 任务进行中自动刷新 ---------- */
+  var auto = $('[data-auto-refresh]');
+  if (auto) {
+    var ms = parseInt(auto.getAttribute('data-auto-refresh'), 10) || 5000;
+    setTimeout(function () { window.location.reload(); }, Math.max(2000, ms));
+  }
+
+  /* ---------- 文件拖拽上传 ---------- */
+  $all('[data-file-drop]').forEach(function (drop) {
+    var input = drop.querySelector('[data-file-input]');
+    var nameEl = drop.querySelector('[data-file-name]');
+    if (!input) return;
+    var show = function () {
+      if (input.files && input.files.length) {
+        var f = input.files[0];
+        var size = f.size >= 1048576 ? (f.size / 1048576).toFixed(2) + ' MB' : (f.size / 1024).toFixed(1) + ' KB';
+        if (nameEl) nameEl.textContent = f.name + '（' + size + '）';
+        drop.classList.add('has-file');
+      } else {
+        if (nameEl) nameEl.textContent = '点击选择文件，或把文件拖到这里';
+        drop.classList.remove('has-file');
+      }
+    };
+    on(input, 'change', show);
+    ['dragenter', 'dragover'].forEach(function (ev) {
+      on(drop, ev, function (e) { e.preventDefault(); e.stopPropagation(); drop.classList.add('dragging'); });
+    });
+    ['dragleave', 'dragend'].forEach(function (ev) {
+      on(drop, ev, function (e) { e.preventDefault(); drop.classList.remove('dragging'); });
+    });
+    on(drop, 'drop', function (e) {
+      e.preventDefault();
+      drop.classList.remove('dragging');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        try { input.files = e.dataTransfer.files; } catch (err) { /* 老浏览器忽略，仍可点击选择 */ }
+        show();
+      }
+    });
+    show();
+  });
+
+  /* ---------- 机器人选择高亮 ---------- */
+  $all('.bot-pick').forEach(function (pick) {
+    var opts = $all('.bot-option', pick);
+    var sync = function () {
+      opts.forEach(function (o) {
+        var inp = o.querySelector('input[type="radio"], input[type="checkbox"]');
+        o.classList.toggle('checked', !!(inp && inp.checked));
+      });
+    };
+    on(pick, 'change', sync);
+    sync();
+  });
+
+  /* ---------- 开关卡片（管理后台） ---------- */
+  $all('.toggle-card input[type="checkbox"]').forEach(function (cb) {
+    on(cb, 'change', function () {
+      var card = cb.closest('.toggle-card');
+      if (card) card.classList.toggle('on', cb.checked);
+    });
+  });
+
+  /* ---------- 复制到剪贴板 ---------- */
+  function copyText(text, okCb, failCb) {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(okCb).catch(function () { legacyCopy(text, okCb, failCb); });
+      return;
+    }
+    legacyCopy(text, okCb, failCb);
+  }
+  function legacyCopy(text, okCb, failCb) {
+    try {
+      var ta = doc.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', 'readonly');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      doc.body.appendChild(ta);
+      ta.select();
+      var ok = doc.execCommand('copy');
+      doc.body.removeChild(ta);
+      if (ok) { if (okCb) okCb(); } else if (failCb) failCb();
+    } catch (err) { if (failCb) failCb(); }
+  }
+  $all('[data-copy-target]').forEach(function (btn) {
+    on(btn, 'click', function () {
+      var target = $(btn.getAttribute('data-copy-target'));
+      if (!target) return;
+      var text = ('value' in target) ? target.value : (target.textContent || '');
+      var old = btn.textContent;
+      var finish = function (msg) {
+        btn.textContent = msg;
+        setTimeout(function () { btn.textContent = old; }, 1600);
+      };
+      copyText(text, function () { finish('已复制 ✓'); }, function () { finish('请手动复制'); });
+    });
+  });
+
+  /* ---------- 移动端菜单 / 顶部下拉：点击外部关闭 ---------- */
+  doc.addEventListener('click', function (e) {
+    $all('details.mobile-menu[open]').forEach(function (d) {
+      if (!d.contains(e.target)) d.removeAttribute('open');
+    });
+  });
+
+  /* ---------- 管理后台侧边栏（小屏抽屉） ---------- */
+  var menuBtn = $('[data-admin-menu]');
+  if (menuBtn) {
+    on(menuBtn, 'click', function () { doc.body.classList.toggle('admin-side-open'); });
+    $all('[data-admin-close]').forEach(function (m) {
+      on(m, 'click', function () { doc.body.classList.remove('admin-side-open'); });
+    });
+  }
+})();

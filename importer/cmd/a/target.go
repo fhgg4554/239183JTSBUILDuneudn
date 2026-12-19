@@ -17,7 +17,7 @@ const (
 //
 //	#10000000        租赁服（# 后必须是 8 位数字）
 //	10000000         租赁服（兼容旧用法：不带前缀的 8 位数字）
-//	@4619956744...   联机大厅（@ 后是房间号；19 位直接使用，其它长度先搜索解析）
+//	@123456          联机大厅（@ 后必须是 6 位数字房间号，进房时由大厅检索接口解析出真实 room_id）
 func parseTarget(s string) (targetMode, string, error) {
 	raw := strings.TrimSpace(s)
 	if raw == "" {
@@ -27,10 +27,13 @@ func parseTarget(s string) (targetMode, string, error) {
 	case '@':
 		code := strings.TrimSpace(raw[1:])
 		if code == "" {
-			return targetLobby, "", fmt.Errorf("联机大厅房间号为空（写法：@房间号）")
+			return targetLobby, "", fmt.Errorf("联机大厅房间号为空（写法：@123456）")
 		}
 		if strings.ContainsAny(code, " \t\r\n") {
 			return targetLobby, "", fmt.Errorf("联机大厅房间号不能包含空格：%q", code)
+		}
+		if !isLobbyCode(code) {
+			return targetLobby, "", fmt.Errorf("联机大厅房间号 %q 不是 6 位数字（写法：@123456）", code)
 		}
 		return targetLobby, code, nil
 	case '#':
@@ -46,7 +49,20 @@ func parseTarget(s string) (targetMode, string, error) {
 	if isServerCode(raw) {
 		return targetRental, raw, nil
 	}
-	return targetRental, "", fmt.Errorf("无法识别的服务器 %q：租赁服写 #8位服号，联机大厅写 @房间号", raw)
+	return targetRental, "", fmt.Errorf("无法识别的服务器 %q：租赁服写 #8位服号，联机大厅写 @6位房间号", raw)
+}
+
+// isLobbyCode 联机大厅房间号：必须是 6 位十进制数字
+func isLobbyCode(s string) bool {
+	if len(s) != 6 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // String 给人看的名字

@@ -4,12 +4,17 @@
 
 本仓库同时是**云托管部署源**（`web/`）与**GitHub Actions 版 Worker**（`.github/workflows/worker.yml`）的载体：**不需要常开的电脑，也不需要 SSH**。
 
+> **当前版本 v1.1.0（Worker 1.1.2）**：白绿简洁官网 + 介绍首页（`landing`）、**6 位数字联机大厅房间号**、**建筑预览（平面 / 2.5D 等距，可旋转与按层查看）**、**邮箱验证码注册（PHPMailer，后台可配 SMTP）**、**图形人机验证（Gregwar/Captcha）**、后台统一在独立目录 **`JTSBuildAdmin/`**、一次性表单令牌防重复提交与全站限流。完整说明见 [`docs/使用说明.md`](docs/使用说明.md)。
+
 ## 组件
 
 | 路径 | 说明 |
 |---|---|
-| `web/` | PHP 平台：用户端 + 管理后台 + 工单 + 激活码 + 积分 + Worker API（PHP 7.0+，JSON 文件存储，无需数据库） |
-| `importer/` | Go 源码：导入器 `jtsbuild`（`cmd/a`）与执行器 `jtsworker`（`cmd/jtsworker`） |
+| `web/` | PHP 平台：前台（介绍首页 / 导入大厅 / 任务 / 积分 / 工单 / 用户中心）+ Worker API（PHP 7.0+，JSON 文件存储，无需数据库） |
+| `web/JTSBuildAdmin/` | **管理后台独立目录**：入口 `index.php`、`lib/`、`views/`、`assets/`（部署与升级时整目录上传） |
+| `web/vendor/` | 内嵌第三方库：Gregwar/Captcha 1.2.1、PHPMailer 6.6.0（免 composer） |
+| `web/captcha.php` / `web/preview.php` | 图形验证码输出（JPEG）/ 建筑预览 JSON（仅任务所有者与管理员可读） |
+| `importer/` | Go 源码：导入器 `jtsbuild`（`cmd/a`，含 `count -preview` 预览）与执行器 `jtsworker` 1.1.2（`cmd/jtsworker`） |
 | `.github/workflows/worker.yml` | GitHub Actions 云端 Worker：构建 Linux 版程序并处理队列 |
 | `Dockerfile` | 可选：容器型云托管一键构建平台（PHP 8.3 内置服务器） |
 | `deploy/start-worker.bat` | Windows 本机跑 Worker 的启动脚本（可选） |
@@ -21,13 +26,15 @@
 
 ### 方式 A：PHP 虚拟主机 / 支持 PHP 的云托管（推荐）
 
-1. 站点根目录指向本仓库的 `web/` 目录（或把 `web/` 里的全部文件上传到站点目录；子目录如 `/jts/` 也可）。
+1. 站点根目录指向本仓库的 `web/` 目录（或把 `web/` 里的**全部内容**上传到站点目录，**含 `JTSBuildAdmin/`、`vendor/`、`router.php`、`data/`**；子目录如 `/JTS-Build/` 也可，路径自动识别）。
 2. 要求：**PHP 7.0 及以上**（实测 8.3；不依赖 curl、mbstring 扩展）、无需数据库；`web/data/` 对 PHP 可写。
-3. 上传大小：站点 `php.ini` 的 `upload_max_filesize` ≥ 200M、`post_max_size` ≥ 210M（后台「系统设置 → 部署检查」可看到当前值；也可在后台调小单文件上限）。
-4. 保护数据目录（内含机器人凭据、用户、任务）：
-   - Apache：仓库自带的 `web/data/.htaccess` 自动生效，无需配置；
-   - **Nginx：必须手动添加** `location ^~ /data/ { deny all; }`；
-   - PHP 内置服务器（Dockerfile / 本地）：`web/router.php` 已拦截 `/data` 与隐藏文件（返回 403）。
+   推荐扩展：`gd`（Gregwar/Captcha 图形验证码，缺 FreeType 时验证码不可用）、`openssl`（SMTP SSL/TLS 发信）；`mbstring` 有内置兜底。
+3. 上传大小：站点 `php.ini` 的 `upload_max_filesize` ≥ 200M、`post_max_size` ≥ 210M（后台「系统设置」可看到当前值；也可在后台调小单文件上限）。
+4. **上线后到「管理后台 → 系统设置 → 邮件服务」配置 SMTP 并点「发送测试邮件」**——v1.1.0 起注册必须邮箱验证码（后台「注册与安全」可调开关与验证码参数）。
+5. 保护数据与代码目录（内含机器人凭据、用户、任务）：
+   - Apache：仓库自带的 `web/data/.htaccess`、`lib/`、`views/`、`vendor/`、`JTSBuildAdmin/lib|views` 的 `.htaccess` 自动生效；
+   - **Nginx：必须手动添加** `location ~ ^/(data|lib|vendor|views)/ { deny all; }` 与 `location ~ ^/JTSBuildAdmin/(lib|views)/ { deny all; }`；
+   - PHP 内置服务器（Dockerfile / 本地）：`web/router.php` 已拦截上述路径与隐藏文件（返回 403）。
 5. 浏览器打开站点 → **首次访问自动安装**，默认管理员 **`admin` / `admin888`**，登录后立即到「用户中心」改密码。
 6. 数据持久化：所有运行数据在 `web/data/`（`users.json`、`tasks.json`、`bots.json`、`codes.json`、`ledger.json`、`tickets.json`、`files/` 等）。**重新部署前请备份该目录**；若平台重建实例会清空文件系统，请使用持久化磁盘或重新上传备份。
 7. **免费 PHP 共享主机也可用**（ByetHost / InfinityFree 等，免 SSH、带持久磁盘）：把 `web/` 里的内容（或另附的「网页上传包」）解压到 `htdocs` 即可。这类主机前面有 JS 挑战页（`aes.js` / `slowAES.decrypt`）并会 403 掉 Go 默认 User-Agent —— **Worker 1.1.1 已内置自动处理**（本地解出 `__test` Cookie 重试 + 使用 `JTSBuild-Worker/x.y.z` UA），无需额外配置；免费主机通常限制单文件上传 10MB，部署后请把后台「单文件大小上限」调到 8~10MB。
@@ -47,6 +54,7 @@
 2. 工作流：`actions/checkout` → `actions/setup-go` → 编译 Linux 版 `jtsbuild` 与 `jtsworker` → 运行  
    `jtsworker -api $JTS_API -key $JTS_WORKER_KEY -drain -idle 20s`
 3. `-drain` 是专门为 Actions 加的一次性模式：把队列里的解析/导入任务处理完，连续空闲 20 秒自动退出；单次运行上限 150 分钟（单个导入超时 2 小时）。
+4. Worker 1.1.2 解析时执行 `jtsbuild count -json -preview 96` 并把建筑预览随 `parse_result` 回传（Web 端归一化后存 `data/previews/`，任务页可交互查看）。
 
 ### 一次性设置（GitHub 网页上点几下）
 
@@ -112,10 +120,14 @@ go build -o ..\bin\jtsworker.exe .\cmd\jtsworker
 示例：3,000→1；5,000→1；5,001→3；10,000→3；10,001→8；20,000→8；20,001→11；167,314→53。  
 积分通过激活码兑换或管理员调整；确认导入时扣费并占住机器人，失败/取消自动退回。
 
-## 五、安全约定
+## 五、安全约定（v1.1.0 增强）
 
-- `web/data/` 是运行时数据目录，已写入 `.gitignore`，**不会提交到仓库**；首次部署自动生成。
-- 不要把真实令牌、Worker Key、机器人 Cookie / user-token 写进代码或提交记录；机器人凭据只在平台后台填写。
+- `web/data/` 是运行时数据目录，已写入 `.gitignore`，**不会提交到仓库**；首次部署自动生成。升级时**不要覆盖 `web/data/`**（仅整目录覆盖其余文件）。
+- 不要把真实令牌、Worker Key、SMTP 密码、机器人 Cookie / user-token 写进代码或提交记录；这些只在平台后台填写并保存在 `data/settings.json` / `data/bots.json`。
 - 管理员默认密码 `admin888`，部署后请立刻修改；Worker Key 可在后台一键重置。
+- 全站 POST 动作带 CSRF + **一次性表单令牌 `_ft`**（提交一次即作废，防重复提交/重放）；注册、发验证码、上传、确认导入、兑换、改密等均有频率限制。
+- 注册：邮箱验证码（6 位、SHA-256 存储、默认 10 分钟有效、一次性、错 5 次作废）+ Gregwar/Captcha 图形验证码（发送验证码前必须通过）；登录连续失败达到阈值要求图形验证码、超过上限临时锁定 15 分钟。
+- 会话：HttpOnly + SameSite=Lax Cookie、UA 指纹绑定、2 小时空闲超时、登录/注册/退出重建会话 ID；响应带 nosniff / X-Frame-Options / Referrer-Policy / CSP。
+- 联机大厅房间号只接受 `@` + 6 位数字（导入器 `parseTarget` 与网页 `validate_target` 一致）；租赁服为 `#` + 8 位数字。
 
 更多细节见 [`docs/使用说明.md`](docs/使用说明.md)。

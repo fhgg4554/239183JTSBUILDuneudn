@@ -98,7 +98,7 @@ func TestLobbyEnterNineteenDigit(t *testing.T) {
 	}
 }
 
-// TestLobbyEnterSearchAndCMCC 关键词先搜索（19 位数字用 JSON 数字返回，验证精度不丢），
+// TestLobbyEnterSearchAndCMCC 6 位房间号先搜索（19 位真实 room_id 用 JSON 数字返回，验证精度不丢），
 // 且只有移动线路时降级到 cmcc_server_*
 func TestLobbyEnterSearchAndCMCC(t *testing.T) {
 	const searchedRoomID = "4619956744566574403"
@@ -107,8 +107,8 @@ func TestLobbyEnterSearchAndCMCC(t *testing.T) {
 		body := string(raw)
 		switch r.URL.Path {
 		case "/online-lobby-room/query/search-by-name-v2":
-			if !strings.Contains(body, `"keyword":"我的建筑房"`) {
-				t.Errorf("搜索关键词不对: %s", body)
+			if !strings.Contains(body, `"keyword":"123456"`) {
+				t.Errorf("搜索关键词不对（应为 6 位房间号）: %s", body)
 			}
 			// room_id 故意写成 JSON 数字（19 位），经过 float64 会被四舍五入
 			fmt.Fprintf(w, `{"code":0,"entities":[{"room_id":%s,"name":"我的建筑房"}]}`, searchedRoomID)
@@ -129,7 +129,7 @@ func TestLobbyEnterSearchAndCMCC(t *testing.T) {
 		}
 	})
 
-	res, err := LobbyEnter("我的建筑房", "10001", "tok", "")
+	res, err := LobbyEnter("123456", "10001", "tok", "")
 	if err != nil {
 		t.Fatalf("LobbyEnter 失败: %v", err)
 	}
@@ -138,6 +138,19 @@ func TestLobbyEnterSearchAndCMCC(t *testing.T) {
 	}
 	if res.Host != "10.0.0.1" || res.Port != 19134 {
 		t.Errorf("应降级到 cmcc 线路，实际 %s:%d", res.Host, res.Port)
+	}
+}
+
+// TestLobbyEnterRoomCodeRule 房间号必须是 6 位数字（19 位真实 room_id 仅内部/兼容直通）
+func TestLobbyEnterRoomCodeRule(t *testing.T) {
+	withLobbyServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("非法房间号不应发出任何网关请求: %s", r.URL.Path)
+		http.NotFound(w, r)
+	})
+	for _, bad := range []string{"", "12345", "1234567", "12345a", "我的建筑房", "4619956744"} {
+		if _, err := LobbyEnter(bad, "10001", "tok", ""); err == nil {
+			t.Errorf("LobbyEnter(%q) 应返回错误", bad)
+		}
 	}
 }
 

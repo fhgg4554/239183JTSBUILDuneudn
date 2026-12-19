@@ -1,5 +1,11 @@
 <?php
-if (!defined('JTS_ROOT')) { http_response_code(403); exit; }
+/**
+ * JTS Build Web —— 工单中心列表
+ */
+if (!defined('JTS_ROOT')) {
+    http_response_code(403);
+    exit;
+}
 $u = current_user();
 $pageTitle = '工单中心';
 layout_header('工单中心', 'tickets');
@@ -10,13 +16,21 @@ foreach (array_reverse(tickets_all()) as $t) {
     }
 }
 ?>
-<div class="card">
-  <div class="card-head">
-    <h2>我的工单（<?php echo count($mine); ?>）</h2>
-    <a class="btn btn-primary btn-sm" href="<?php echo h(page_url('ticket_new')); ?>">+ 提交工单</a>
+<div class="page-head anim-up">
+  <div>
+    <span class="eyebrow">支持</span>
+    <h1>工单中心</h1>
+    <p class="muted">遇到导入失败、积分或机器人异常，提交工单后管理员会在后台回复。</p>
   </div>
+  <div class="page-head-side">
+    <a class="btn btn-primary btn-glow" href="<?php echo h(page_url('ticket_new')); ?>">+ 提交工单</a>
+  </div>
+</div>
+
+<div class="card anim-up" data-reveal>
+  <div class="card-head"><h2>我的工单（<?php echo count($mine); ?>）</h2></div>
   <?php if (count($mine) === 0) { ?>
-    <div class="empty">还没有工单。遇到导入失败、积分问题或机器人异常，可以提交工单，我们会在后台回复。</div>
+    <div class="empty"><div class="empty-ico">✉</div><b>还没有工单</b><p>提交一个工单，描述你遇到的问题，我们会尽快处理。</p></div>
   <?php } else { ?>
   <div class="table-wrap">
     <table class="table">
@@ -32,7 +46,7 @@ foreach (array_reverse(tickets_all()) as $t) {
           <td><?php echo badge($sm[0], $sm[1]); ?></td>
           <td><?php echo count($t['messages']); ?></td>
           <td class="nowrap"><?php echo fmt_time($t['updated_at']); ?></td>
-          <td><a class="btn btn-ghost btn-sm" href="<?php echo h(page_url('ticket', array('id' => $t['id']))); ?>">查看</a></td>
+          <td><a class="btn btn-ghost btn-sm" href="<?php echo h(page_url('ticket', array('id' => $t['id']))); ?>">查看 →</a></td>
         </tr>
       <?php } ?>
       </tbody>

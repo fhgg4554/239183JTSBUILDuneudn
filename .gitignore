@@ -2,6 +2,10 @@
 web/data/*
 !web/data/.htaccess
 !web/data/index.html
+!web/data/previews/
+web/data/previews/*
+!web/data/previews/.htaccess
+web/data/files/
 
 # 构建产物 / 临时文件
 /bin/

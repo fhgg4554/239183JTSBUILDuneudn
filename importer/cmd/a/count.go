@@ -6,6 +6,7 @@ package main
 //
 //	jtsbuild count <文件>          人读输出：方块数 / 尺寸 / 格式
 //	jtsbuild count -json <文件>   给 Web 平台 / Worker 解析的 JSON
+//	jtsbuild count -json -preview 96 <文件>  同时生成建筑缩略预览（导入大厅预览用）
 //
 // 方块数口径与导入一致：建筑体积里的非空气方块数（building.Volume.Blocks）。
 // 退出码：0 成功；1 解析失败（JSON 模式下也会在 stdout 给出 {"ok":false,"error":...}）。
@@ -31,6 +32,8 @@ type countResult struct {
 	Format string `json:"format"`
 	File   string `json:"file,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// Preview 建筑缩略预览（仅 -preview N 时生成；失败就不带，不影响解析结果）
+	Preview *previewData `json:"preview,omitempty"`
 }
 
 // openForCount 优先用统计模式（不建索引，省内存），失败再退回完整解析
@@ -62,8 +65,9 @@ func runCountCmd(args []string) int {
 	fs := flag.NewFlagSet("count", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	asJSON := fs.Bool("json", false, "输出 JSON（给平台/Worker 用）")
+	previewSide := fs.Int("preview", 0, "生成建筑缩略预览（预览网格最大边长，建议 96；0 不生成）")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "用法：jtsbuild count [-json] <建筑文件>")
+		fmt.Fprintln(os.Stderr, "用法：jtsbuild count [-json] [-preview 96] <建筑文件>")
 		fmt.Fprintln(os.Stderr, "支持 .mcworld / .bdx / .schematic / .schem / .mcstructure / .litematic / .nbt")
 	}
 	if err := fs.Parse(args); err != nil {
@@ -91,6 +95,13 @@ func runCountCmd(args []string) int {
 	out.Blocks = v.Blocks()
 	out.Width, out.Height, out.Length = v.Width, v.Height, v.Length
 	out.Format = v.Format
+	if *previewSide > 0 {
+		if len(v.Index) > 0 {
+			out.Preview = buildPreview(v, *previewSide)
+		} else {
+			out.Preview = buildPreviewFromPath(path, *previewSide)
+		}
+	}
 	if *asJSON {
 		b, _ := json.Marshal(out)
 		fmt.Println(string(b))

@@ -1,13 +1,20 @@
 <?php
-if (!defined('JTS_ROOT')) { http_response_code(403); exit; }
+/**
+ * JTS Build Web —— 导入任务详情（解析结果、建筑预览、确认导入、进度日志）
+ */
+if (!defined('JTS_ROOT')) {
+    http_response_code(403);
+    exit;
+}
 $u = current_user();
 $id = (int)get_val('id', '0');
 $t = find_task($id);
 $pageTitle = '导入任务 #' . $id;
+define('JTS_PAGE_PREVIEW', true);
 layout_header($pageTitle, 'tasks');
 
 if (!$t || ((int)$t['user_id'] !== (int)$u['id'] && !is_admin())) {
-    echo '<div class="card center-card"><h1>任务不存在</h1><p class="muted">该导入任务不存在，或者不属于当前账号。</p><p><a class="btn btn-primary" href="' . h(page_url('tasks')) . '">返回我的导入</a></p></div>';
+    echo '<div class="card center-card"><div class="empty"><div class="empty-ico">✕</div><h1>任务不存在</h1><p class="muted">该导入任务不存在，或者不属于当前账号。</p><p><a class="btn btn-primary" href="' . h(page_url('tasks')) . '">返回我的导入</a></p></div></div>';
     layout_footer();
     exit;
 }
@@ -18,35 +25,47 @@ $p = price_config();
 $owner = find_user($t['user_id']);
 $canCancel = in_array($t['status'], array('pending_parse', 'parsing', 'awaiting_confirm', 'parse_failed', 'queued'), true) && ($isOwner || is_admin());
 $bots = bots_all();
+$hasPreview = !empty($t['has_preview']);
 ?>
-<?php if ($autoRefresh) { ?>
-<script>
-setTimeout(function () { location.reload(); }, 5000);
-</script>
-<?php } ?>
-
-<div class="page-head">
+<div class="page-head anim-up">
   <div>
-    <a class="back" href="<?php echo h(page_url('tasks')); ?>">← 我的导入</a>
+    <a class="back" href="<?php echo h(page_url(is_admin() && !$isOwner ? 'tasks' : 'tasks')); ?>">← 我的导入</a>
     <h1>导入任务 #<?php echo (int)$t['id']; ?> <?php echo badge($sm[0], $sm[1]); ?></h1>
-    <p class="muted"><?php echo h($t['orig_name']); ?> · 创建于 <?php echo fmt_time($t['created_at']); ?><?php if (!$isOwner) { ?> · 用户：<?php echo h($t['username']); ?><?php } ?></p>
+    <p class="muted"><span class="ellipsis-inline"><?php echo h($t['orig_name']); ?></span> · 创建于 <?php echo fmt_time($t['created_at']); ?><?php if (!$isOwner) { ?> · 用户：<?php echo h($t['username']); ?><?php } ?></p>
   </div>
-  <?php if ($autoRefresh) { ?><div class="hint-live">页面每 5 秒自动刷新</div><?php } ?>
+  <?php if ($autoRefresh) { ?><div class="hint-live" data-auto-refresh="5000"><span class="spin-dot"></span>页面每 5 秒自动刷新</div><?php } ?>
 </div>
 
 <?php if (in_array($t['status'], array('running', 'queued'), true)) { ?>
-<div class="card">
+<div class="card anim-up" data-reveal>
   <div class="progress-info">
     <b><?php echo $t['status'] === 'running' ? '机器人正在导入…' : '已进入队列，等待机器人执行…'; ?></b>
     <span><?php echo $t['message'] !== '' ? h($t['message']) : ''; ?></span>
   </div>
-  <div class="progress"><div class="progress-bar" style="width: <?php echo max(0, min(100, (int)$t['progress'])); ?>%"></div></div>
-  <p class="muted small">目标 <?php echo h($t['target']); ?> · 坐标 (<?php echo (int)$t['x']; ?>, <?php echo (int)$t['y']; ?>, <?php echo (int)$t['z']; ?>) · 机器人 <?php echo h($t['bot_name']); ?></p>
+  <div class="progress"><div class="progress-bar progress-anim" style="width: <?php echo max(2, min(100, (int)$t['progress'])); ?>%"></div></div>
+  <p class="muted small">目标 <code><?php echo h($t['target']); ?></code> · 坐标 (<?php echo (int)$t['x']; ?>, <?php echo (int)$t['y']; ?>, <?php echo (int)$t['z']; ?>) · 机器人 <?php echo h($t['bot_name']); ?></p>
+</div>
+<?php } ?>
+
+<?php if ($hasPreview) { ?>
+<div class="card preview-card anim-up" data-reveal>
+  <div class="card-head">
+    <h2>建筑预览</h2>
+    <span class="muted small">由解析结果自动生成<?php if ($t['width'] > 0) { ?> · <?php echo (int)$t['width']; ?> × <?php echo (int)$t['height']; ?> × <?php echo (int)$t['length']; ?><?php } ?></span>
+  </div>
+  <div class="preview-mount" data-preview data-src="<?php echo h(base_path() . '/preview.php?id=' . (int)$t['id']); ?>" data-height="480">
+    <div class="preview-skeleton"><span class="sk-shimmer"></span><span class="sk-text">正在加载建筑预览…</span></div>
+  </div>
+</div>
+<?php } elseif (in_array($t['status'], array('pending_parse', 'parsing'), true)) { ?>
+<div class="card preview-card preview-waiting anim-up" data-reveal>
+  <div class="card-head"><h2>建筑预览</h2><span class="muted small">解析完成后自动生成</span></div>
+  <div class="preview-skeleton"><span class="sk-shimmer"></span><span class="sk-text">执行器正在解析文件，稍后这里会出现顶视平面图与 2.5D 立体预览…</span></div>
 </div>
 <?php } ?>
 
 <div class="detail-grid">
-  <div class="card">
+  <div class="card anim-up" data-reveal>
     <h2>文件与解析结果</h2>
     <table class="kv">
       <tr><th>文件名</th><td><?php echo h($t['orig_name']); ?> <span class="muted small">（<?php echo fmt_size($t['size']); ?>）</span></td></tr>
@@ -71,17 +90,17 @@ setTimeout(function () { location.reload(); }, 5000);
       <?php } ?>
     </table>
     <?php if ($t['status'] === 'parse_failed') { ?>
-      <form method="post" action="index.php?p=task&id=<?php echo (int)$t['id']; ?>" class="inline-form">
+      <form method="post" action="<?php echo h(page_url('task', array('id' => (int)$t['id']))); ?>" class="inline-form" data-single-submit>
         <?php echo csrf_field(); ?>
         <input type="hidden" name="act" value="task_reparse">
         <input type="hidden" name="id" value="<?php echo (int)$t['id']; ?>">
         <button class="btn btn-primary" type="submit">重新解析</button>
-        <span class="muted small">常见原因：文件损坏 / 不是支持的格式 / .mcworld 文件名缺少区域标记。修好后重新上传，或点这里让机器人再试一次。</span>
+        <span class="muted small">常见原因：文件损坏 / 不是支持的格式 / .mcworld 文件名缺少区域标记。</span>
       </form>
     <?php } ?>
   </div>
 
-  <div class="card">
+  <div class="card anim-up" style="--d:80ms" data-reveal>
     <h2>导入设置</h2>
     <table class="kv">
       <tr><th>目标服务器</th><td><b><?php echo h(target_mode_label($t['target_mode'])); ?></b> <code><?php echo h($t['target']); ?></code></td></tr>
@@ -102,10 +121,9 @@ setTimeout(function () { location.reload(); }, 5000);
 <?php if ($t['status'] === 'awaiting_confirm') { ?>
 <?php
 $cost = calc_points((int)$t['blocks']);
-$enough = (int)$u['points'] >= $cost || !$isOwner;
 if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = (int)$u['points']; }
 ?>
-<div class="card confirm-card">
+<div class="card confirm-card anim-up" data-reveal>
   <h2>确认导入</h2>
   <div class="confirm-fee">
     <div>
@@ -114,36 +132,39 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
     </div>
     <div class="fee-detail">
       <div><?php echo h(price_breakdown((int)$t['blocks'], $p)); ?></div>
-      <div class="muted small">我的积分余额：<?php echo fmt_num($balance); ?><?php if ($isOwner && (int)$u['points'] < $cost) { ?> · <span class="text-red">余额不足，请先<a href="<?php echo h(page_url('redeem')); ?>">兑换激活码</a></span><?php } ?></div>
+      <div class="muted small">当前积分余额：<?php echo fmt_num($balance); ?><?php if ($isOwner && (int)$u['points'] < $cost) { ?> · <span class="text-red">余额不足，请先<a href="<?php echo h(page_url('redeem')); ?>">兑换激活码</a></span><?php } ?></div>
     </div>
   </div>
   <?php if ($isOwner) { ?>
   <?php if ((int)$u['points'] < $cost) { ?>
-    <div class="flash flash-warn">积分不足，无法确认。本次需要 <?php echo (int)$cost; ?> 积分，当前余额 <?php echo (int)$u['points']; ?> 积分。</div>
-    <a class="btn btn-primary" href="<?php echo h(page_url('redeem')); ?>">去兑换激活码</a>
+    <div class="flash flash-warn inline-flash"><span class="flash-ico">!</span><span class="flash-msg">积分不足，无法确认。本次需要 <?php echo (int)$cost; ?> 积分，当前余额 <?php echo (int)$u['points']; ?> 积分。</span></div>
+    <a class="btn btn-primary" href="<?php echo h(page_url('redeem')); ?>">去兑换激活码 →</a>
   <?php } else { ?>
-  <form method="post" action="index.php?p=task&id=<?php echo (int)$t['id']; ?>" class="form">
+  <form method="post" action="<?php echo h(page_url('task', array('id' => (int)$t['id']))); ?>" class="form" data-single-submit>
     <?php echo csrf_field(); ?>
     <input type="hidden" name="act" value="task_confirm">
     <input type="hidden" name="id" value="<?php echo (int)$t['id']; ?>">
     <div class="form-row">
       <label class="field">
         <span>目标服务器</span>
-        <input type="text" name="target" value="<?php echo h($t['target']); ?>" required>
-        <small class="hint"># 8 位租赁服号 / @ 联机大厅房间号</small>
+        <input type="text" name="target" value="<?php echo h($t['target']); ?>" required maxlength="24">
+        <small class="hint"># 后接 8 位租赁服号；@ 后接联机大厅 6 位数字房间号（例如 <code>@123456</code>）</small>
       </label>
       <label class="field">
         <span>密码（没密码留空）</span>
-        <input type="text" name="server_pass" value="<?php echo h($t['password']); ?>">
+        <input type="text" name="server_pass" value="<?php echo h($t['password']); ?>" maxlength="64" autocomplete="off">
       </label>
     </div>
     <div class="form-row form-row-3">
-      <label class="field"><span>X</span><input type="text" name="x" value="<?php echo (int)$t['x']; ?>"></label>
-      <label class="field"><span>Y</span><input type="text" name="y" value="<?php echo (int)$t['y']; ?>"></label>
-      <label class="field"><span>Z</span><input type="text" name="z" value="<?php echo (int)$t['z']; ?>"></label>
+      <label class="field"><span>X 坐标</span><input type="text" name="x" value="<?php echo (int)$t['x']; ?>" inputmode="numeric" maxlength="12"></label>
+      <label class="field"><span>Y 坐标</span><input type="text" name="y" value="<?php echo (int)$t['y']; ?>" inputmode="numeric" maxlength="12"></label>
+      <label class="field"><span>Z 坐标</span><input type="text" name="z" value="<?php echo (int)$t['z']; ?>" inputmode="numeric" maxlength="12"></label>
     </div>
     <div class="field">
       <span>选择机器人</span>
+      <?php if (count($bots) === 0) { ?>
+        <div class="flash flash-warn inline-flash"><span class="flash-ico">!</span><span class="flash-msg">目前没有可用机器人，请联系管理员。</span></div>
+      <?php } else { ?>
       <div class="bot-pick">
         <?php foreach ($bots as $b) {
             $bst = bot_state($b);
@@ -157,8 +178,9 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
           </label>
         <?php } ?>
       </div>
+      <?php } ?>
     </div>
-    <button class="btn btn-primary btn-lg" type="submit">确认导入并扣除 <?php echo (int)$cost; ?> 积分</button>
+    <button class="btn btn-primary btn-lg btn-glow" type="submit">确认导入并扣除 <?php echo (int)$cost; ?> 积分 <span class="arrow">→</span></button>
   </form>
   <?php } ?>
   <?php } else { ?>
@@ -168,24 +190,33 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
 <?php } ?>
 
 <?php if ($t['status'] === 'success') { ?>
-<div class="card result-card result-ok">
-  <h2>导入完成</h2>
-  <p>机器人已在 <?php echo h(target_mode_label($t['target_mode'])); ?> <code><?php echo h($t['target']); ?></code> 完成导入，共 <?php echo fmt_num($t['blocks']); ?> 个方块。</p>
+<div class="card result-card result-ok anim-up" data-reveal>
+  <div class="result-ico">✓</div>
+  <div>
+    <h2>导入完成</h2>
+    <p>机器人已在 <?php echo h(target_mode_label($t['target_mode'])); ?> <code><?php echo h($t['target']); ?></code> 完成导入，共 <?php echo fmt_num($t['blocks']); ?> 个方块。</p>
+  </div>
 </div>
 <?php } elseif ($t['status'] === 'failed') { ?>
-<div class="card result-card result-fail">
-  <h2>导入失败<?php echo !empty($t['refunded']) ? '（积分已退回）' : ''; ?></h2>
-  <p><?php echo h($t['message'] !== '' ? $t['message'] : '机器人报告导入失败'); ?></p>
+<div class="card result-card result-fail anim-up" data-reveal>
+  <div class="result-ico">!</div>
+  <div>
+    <h2>导入失败<?php echo !empty($t['refunded']) ? '（积分已退回）' : ''; ?></h2>
+    <p><?php echo h($t['message'] !== '' ? $t['message'] : '机器人报告导入失败'); ?></p>
+  </div>
 </div>
 <?php } elseif ($t['status'] === 'cancelled') { ?>
-<div class="card result-card">
-  <h2>任务已取消<?php echo !empty($t['refunded']) ? '（积分已退回）' : ''; ?></h2>
-  <p class="muted"><?php echo h($t['message']); ?></p>
+<div class="card result-card anim-up" data-reveal>
+  <div class="result-ico gray">−</div>
+  <div>
+    <h2>任务已取消<?php echo !empty($t['refunded']) ? '（积分已退回）' : ''; ?></h2>
+    <p class="muted"><?php echo h($t['message']); ?></p>
+  </div>
 </div>
 <?php } ?>
 
 <?php if ($t['log'] !== '') { ?>
-<div class="card">
+<div class="card anim-up" data-reveal>
   <h2>运行日志</h2>
   <pre class="log-box"><?php echo h($t['log']); ?></pre>
 </div>
@@ -193,7 +224,7 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
 
 <div class="action-row">
   <?php if ($canCancel) { ?>
-  <form method="post" action="index.php?p=task&id=<?php echo (int)$t['id']; ?>" onsubmit="return confirm('确定取消这个任务吗？已扣除的积分会退回。');">
+  <form method="post" action="<?php echo h(page_url('task', array('id' => (int)$t['id']))); ?>" data-confirm="确定取消这个任务吗？已扣除的积分会退回。已上传的文件与预览将被删除。" data-single-submit>
     <?php echo csrf_field(); ?>
     <input type="hidden" name="act" value="task_cancel">
     <input type="hidden" name="id" value="<?php echo (int)$t['id']; ?>">
@@ -201,6 +232,6 @@ if ($isOwner && $owner) { $balance = (int)$owner['points']; } else { $balance = 
   </form>
   <?php } ?>
   <a class="btn btn-ghost" href="<?php echo h(page_url('lobby')); ?>">再导一个</a>
-  <?php if (is_admin()) { ?><a class="btn btn-ghost" href="<?php echo h(page_url('admin_task', array('id' => $t['id']))); ?>">管理视角</a><?php } ?>
+  <?php if (is_admin()) { ?><a class="btn btn-ghost" href="<?php echo h(admin_url('admin_task', array('id' => (int)$t['id']))); ?>">管理视角</a><?php } ?>
 </div>
 <?php layout_footer(); ?>

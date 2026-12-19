@@ -1,5 +1,11 @@
 <?php
-if (!defined('JTS_ROOT')) { http_response_code(403); exit; }
+/**
+ * JTS Build Web —— 导入大厅：上传建筑文件（解析后自动生成预览）
+ */
+if (!defined('JTS_ROOT')) {
+    http_response_code(403);
+    exit;
+}
 $u = current_user();
 $pageTitle = '导入大厅';
 layout_header('导入大厅', 'lobby');
@@ -26,27 +32,39 @@ if (count($post) > 0) {
     $pref = array_merge($pref, $post);
 }
 ?>
+<div class="page-head anim-up">
+  <div>
+    <span class="eyebrow">导入大厅</span>
+    <h1>上传建筑文件</h1>
+    <p class="muted">上传后自动解析方块数、生成顶视平面图与 2.5D 预览；确认导入时才扣除积分。</p>
+  </div>
+  <div class="page-head-side">
+    <span class="status-pill <?php echo $on ? 'on' : 'off'; ?>"><span class="live-dot<?php echo $on ? ' on' : ''; ?>"></span><?php echo $on ? '执行器在线' : '执行器离线 · 可上传排队'; ?></span>
+  </div>
+</div>
+
 <div class="lobby-grid">
-  <div class="card">
+  <div class="card anim-up" data-reveal>
     <div class="card-head">
-      <h2>上传建筑文件</h2>
+      <h2>建筑文件与导入设置</h2>
       <span class="muted small">支持 <?php echo h(implode(' / ', $exts)); ?>，单个文件最大 <?php echo $maxMb; ?> MB</span>
     </div>
     <?php if (!$on) { ?>
-      <div class="flash flash-warn">机器人执行器当前离线：仍可上传和排队，执行器上线后会自动解析并执行导入。</div>
+      <div class="flash flash-warn inline-flash"><span class="flash-ico">!</span><span class="flash-msg">机器人执行器当前离线：仍可上传和排队，执行器上线后会自动解析并执行导入。</span></div>
     <?php } ?>
-    <form method="post" action="index.php?p=lobby" enctype="multipart/form-data" class="form" id="upload-form">
+    <form method="post" action="<?php echo h(page_url('lobby')); ?>" enctype="multipart/form-data" class="form" id="upload-form" data-single-submit>
       <?php echo csrf_field(); ?>
       <input type="hidden" name="act" value="task_create">
 
       <div class="field">
-        <span>建筑文件</span>
-        <label class="file-drop" id="file-drop">
-          <input type="file" name="file" id="file-input" required accept="<?php echo h(implode(',', $accept)); ?>">
-          <div class="file-drop-text">
-            <b id="file-name">点击选择文件，或把文件拖到这里</b>
-            <small>.bdx / .schematic / .schem / .mcworld / .mcstructure / .litematic / .nbt</small>
-          </div>
+        <span>建筑文件 <em class="req">*</em></span>
+        <label class="file-drop" data-file-drop>
+          <input type="file" name="file" required accept="<?php echo h(implode(',', $accept)); ?>" data-file-input>
+          <span class="fd-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg></span>
+          <span class="file-drop-text">
+            <b data-file-name>点击选择文件，或把文件拖到这里</b>
+            <small>.bdx / .schematic / .schem / .mcworld / .mcstructure / .litematic / .nbt / .zip</small>
+          </span>
         </label>
         <small class="hint">.mcworld 文件名需保留区域标记，形如 <code>地图@[0,-64,0]~[133,-58,54].mcworld</code>，否则导入器无法确定裁剪范围。</small>
       </div>
@@ -54,12 +72,12 @@ if (count($post) > 0) {
       <div class="form-row">
         <label class="field">
           <span>目标服务器 <em class="req">*</em></span>
-          <input type="text" name="target" required value="<?php echo h($pref['target']); ?>" placeholder="#10000000 或 @房间号" autocomplete="off">
-          <small class="hint"><b>#</b> 后接 8 位租赁服号；<b>@</b> 后接联机大厅房间号（19 位房间号或房间名关键词）</small>
+          <input type="text" name="target" required value="<?php echo h($pref['target']); ?>" placeholder="#10000000 或 @123456" autocomplete="off" maxlength="24" data-target-input>
+          <small class="hint"><b>#</b> 后接 8 位数字租赁服号；<b>@</b> 后接联机大厅 <b>6 位数字</b>房间号（例如 <code>@123456</code>）</small>
         </label>
         <label class="field">
           <span>服务器 / 房间密码（没密码留空）</span>
-          <input type="text" name="server_pass" value="" placeholder="没有密码可留空" autocomplete="off">
+          <input type="text" name="server_pass" value="" placeholder="没有密码可留空" autocomplete="off" maxlength="64">
           <small class="hint">联机大厅填房间密码，租赁服填服密码</small>
         </label>
       </div>
@@ -67,23 +85,23 @@ if (count($post) > 0) {
       <div class="form-row form-row-3">
         <label class="field">
           <span>X 坐标</span>
-          <input type="text" name="x" value="<?php echo h($pref['x']); ?>" inputmode="numeric" autocomplete="off">
+          <input type="text" name="x" value="<?php echo h($pref['x']); ?>" inputmode="numeric" autocomplete="off" maxlength="12">
         </label>
         <label class="field">
           <span>Y 坐标</span>
-          <input type="text" name="y" value="<?php echo h($pref['y']); ?>" inputmode="numeric" autocomplete="off">
+          <input type="text" name="y" value="<?php echo h($pref['y']); ?>" inputmode="numeric" autocomplete="off" maxlength="12">
         </label>
         <label class="field">
           <span>Z 坐标</span>
-          <input type="text" name="z" value="<?php echo h($pref['z']); ?>" inputmode="numeric" autocomplete="off">
+          <input type="text" name="z" value="<?php echo h($pref['z']); ?>" inputmode="numeric" autocomplete="off" maxlength="12">
         </label>
       </div>
-      <small class="hint block">放置起点坐标（建筑的最小角），填整数，可以填负数。</small>
+      <small class="hint block">放置起点坐标（建筑的最小角），填整数，可以填负数（±30,000,000 以内）。</small>
 
       <div class="field">
         <span>选择机器人</span>
         <?php if (count($bots) === 0) { ?>
-          <div class="flash flash-warn">还没有可用机器人。请联系管理员在「管理后台 → 机器人管理」里导入机器人凭据（Cookie / user-token / 账号密码）。</div>
+          <div class="flash flash-warn inline-flash"><span class="flash-ico">!</span><span class="flash-msg">还没有可用机器人。请联系管理员在「管理后台 → 机器人管理」里导入机器人凭据（Cookie / user-token / 账号密码）。</span></div>
           <input type="hidden" name="bot_id" value="0">
         <?php } else { ?>
           <div class="bot-pick">
@@ -107,13 +125,15 @@ if (count($post) > 0) {
         <?php } ?>
       </div>
 
-      <button class="btn btn-primary btn-lg" type="submit">上传并解析方块数</button>
-      <p class="muted small">上传后平台会解析文件得到方块数并显示应付积分，<b>确认导入时才会扣积分</b>。</p>
+      <div class="submit-row">
+        <button class="btn btn-primary btn-lg btn-glow" type="submit">上传并解析方块数 <span class="arrow">→</span></button>
+        <span class="muted small">解析完成后可查看建筑预览与费用明细，<b>确认导入时才扣积分</b>。</span>
+      </div>
     </form>
   </div>
 
   <div class="side-col">
-    <div class="card">
+    <div class="card anim-up" style="--d:80ms" data-reveal>
       <h2>计费标准（积分）</h2>
       <ul class="price-list big">
         <li><b>≤ <?php echo fmt_num($p['t1_max']); ?> 方块</b><span><?php echo (int)$p['t1_points']; ?> 积分 / 次</span></li>
@@ -121,46 +141,26 @@ if (count($post) > 0) {
         <li><b>&gt; <?php echo fmt_num($p['t2_max']); ?> 方块</b><span><?php echo (int)$p['t3_base']; ?> 积分起，其后每 <?php echo fmt_num($p['step_blocks']); ?> 方块 +<?php echo (int)$p['step_points']; ?> 积分（不足按一份计）</span></li>
       </ul>
       <p class="muted small">例：8,000 方块 → <?php echo calc_points(8000); ?> 积分；12,000 方块 → <?php echo calc_points(12000); ?> 积分；25,000 方块 → <?php echo calc_points(25000); ?> 积分。</p>
-      <div class="balance-line">当前积分：<b><?php echo fmt_num($u['points']); ?></b>　<a href="<?php echo h(page_url('redeem')); ?>">兑换激活码 →</a></div>
+      <div class="balance-line">当前积分：<b><?php echo fmt_num($u['points']); ?></b><a class="link-arrow" href="<?php echo h(page_url('redeem')); ?>">兑换激活码 →</a></div>
     </div>
-    <div class="card">
+    <div class="card anim-up" style="--d:140ms" data-reveal>
       <h2>服务器标识怎么写？</h2>
       <ul class="tips">
-        <li><b>租赁服：</b><code>#10000000</code>（# 后 8 位数字）</li>
-        <li><b>联机大厅：</b><code>@4619956744566574402</code>（@ 后 19 位房间号）或 <code>@房间名关键词</code>（平台会先搜索再进入）</li>
-        <li>进房后机器人会自动换链、进服并开始导入，进度可在「我的导入」里查看。</li>
+        <li><b>租赁服：</b><code>#10000000</code>（<code>#</code> 后 8 位数字）</li>
+        <li><b>联机大厅：</b><code>@123456</code>（<code>@</code> 后 <b>6 位数字房间号</b>）</li>
+        <li>房间号不是 6 位数字时，提交前会被拦截并提示。</li>
+        <li>进房后机器人会自动换链、进服并开始导入，进度可在「我的导入」查看。</li>
         <li>租赁服 / 联机大厅密码没有就留空。</li>
       </ul>
     </div>
+    <div class="card preview-teaser anim-up" style="--d:200ms" data-reveal>
+      <h2>上传后会发生什么？</h2>
+      <ol class="mini-flow">
+        <li><b>解析方块数</b>：Worker 统计非空气方块、长宽高与格式</li>
+        <li><b>生成建筑预览</b>：顶视平面图 + 2.5D 柱状立体图</li>
+        <li><b>确认导入</b>：核对费用与目标后扣除积分并排队</li>
+      </ol>
+    </div>
   </div>
 </div>
-<script>
-(function () {
-  var input = document.getElementById('file-input');
-  var name = document.getElementById('file-name');
-  var drop = document.getElementById('file-drop');
-  if (!input || !name) return;
-  function show() {
-    if (input.files && input.files.length) {
-      var f = input.files[0];
-      name.textContent = f.name + '（' + (f.size >= 1048576 ? (f.size / 1048576).toFixed(2) + ' MB' : (f.size / 1024).toFixed(1) + ' KB') + '）';
-    }
-  }
-  input.addEventListener('change', show);
-  if (drop) {
-    ['dragenter', 'dragover'].forEach(function (ev) {
-      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('dragging'); });
-    });
-    ['dragleave', 'drop'].forEach(function (ev) {
-      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('dragging'); });
-    });
-    drop.addEventListener('drop', function (e) {
-      if (e.dataTransfer && e.dataTransfer.files.length) {
-        input.files = e.dataTransfer.files;
-        show();
-      }
-    });
-  }
-})();
-</script>
 <?php layout_footer(); ?>

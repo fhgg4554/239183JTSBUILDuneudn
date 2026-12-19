@@ -13,10 +13,14 @@ func TestParseTarget(t *testing.T) {
 		{"#10000000", targetRental, "10000000", false},
 		{"  #10000000 ", targetRental, "10000000", false},
 		{"10000000", targetRental, "10000000", false},
-		{"@4619956744566574402", targetLobby, "4619956744566574402", false},
-		{"  @4619956744566574402 ", targetLobby, "4619956744566574402", false},
-		{"@我的建筑房", targetLobby, "我的建筑房", false},
-		{"@12345", targetLobby, "12345", false},
+		{"@123456", targetLobby, "123456", false},
+		{"  @000042 ", targetLobby, "000042", false},
+		// 房间号规则改为 6 位数字：19 位旧房间号 / 关键词 / 短号一律拒绝
+		{"@4619956744566574402", targetLobby, "", true},
+		{"@我的建筑房", targetLobby, "", true},
+		{"@12345", targetLobby, "", true},
+		{"@1234567", targetLobby, "", true},
+		{"@12345a", targetLobby, "", true},
 		{"", targetRental, "", true},
 		{"   ", targetRental, "", true},
 		{"@", targetLobby, "", true},
@@ -57,11 +61,11 @@ func TestTargetLabelAndCacheKey(t *testing.T) {
 		t.Errorf("租赁服缓存键 = %q，应兼容旧的裸服号", rental.cacheKey())
 	}
 
-	lobby := &App{serverMode: targetLobby, serverCode: "4619956744566574402"}
-	if lobby.targetLabel() != "@4619956744566574402" {
+	lobby := &App{serverMode: targetLobby, serverCode: "123456"}
+	if lobby.targetLabel() != "@123456" {
 		t.Errorf("大厅 label = %q", lobby.targetLabel())
 	}
-	if lobby.cacheKey() != "@4619956744566574402" {
+	if lobby.cacheKey() != "@123456" {
 		t.Errorf("大厅缓存键 = %q，应与租赁服隔离", lobby.cacheKey())
 	}
 	if rental.cacheKey() == lobby.cacheKey() {

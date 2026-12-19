@@ -1,7 +1,7 @@
 <?php
 /**
- * JTS Build Web —— 核心函数库
- * 兼容 PHP 7.0+；关键操作全部服务端渲染 + 表单 POST，不依赖前端 JS。
+ * JTS Build Web —— 核心函数库（v1.1.0）
+ * 兼容 PHP 7.0+；关键操作全部服务端渲染 + 表单 POST。
  */
 if (!defined('JTS_ROOT')) {
     http_response_code(403);
@@ -9,7 +9,7 @@ if (!defined('JTS_ROOT')) {
 }
 require_once __DIR__ . '/store.php';
 
-define('JTS_WEB_VERSION', '1.0.0');
+define('JTS_WEB_VERSION', '1.1.0');
 
 /* ------------------------------------------------------------------ */
 /* 会话                                                                 */
@@ -20,7 +20,7 @@ function jts_session_start()
     if (session_status() === PHP_SESSION_ACTIVE) {
         return;
     }
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    $https = is_https();
     if (PHP_VERSION_ID >= 70300) {
         @session_set_cookie_params(array(
             'lifetime' => 0,
@@ -34,11 +34,111 @@ function jts_session_start()
     }
     @session_name('JTSBUILD');
     @session_start();
+
+    // 会话指纹：浏览器 UA 变化（会话劫持/固定）时作废旧会话
+    $ua = isset($_SERVER['HTTP_USER_AGENT']) ? (string)$_SERVER['HTTP_USER_AGENT'] : '';
+    $fp = substr(sha1($ua . '|jts-build-v1'), 0, 20);
+    if (empty($_SESSION['fp'])) {
+        $_SESSION['fp'] = $fp;
+    } elseif (!isset($_SESSION['uid']) || !hash_equals($_SESSION['fp'], $fp)) {
+        if (!hash_equals($_SESSION['fp'], $fp)) {
+            $_SESSION = array();
+            $_SESSION['fp'] = $fp;
+        }
+    }
+    // 登录会话 2 小时无操作自动失效
+    if (!empty($_SESSION['uid'])) {
+        if (!empty($_SESSION['touch']) && time() - (int)$_SESSION['touch'] > 7200) {
+            unset($_SESSION['uid']);
+        }
+        $_SESSION['touch'] = time();
+    }
 }
 
 /* ------------------------------------------------------------------ */
-/* 安装与设置                                                           */
+/* 站点路径与设置                                                        */
 /* ------------------------------------------------------------------ */
+
+/** 部署目录（web 根）相对域名根的路径，如 '' 或 '/JTS-Build' */
+function base_path()
+{
+    if (defined('JTS_BASE_PATH')) {
+        return JTS_BASE_PATH;
+    }
+    return '';
+}
+
+/** 当前请求是否 HTTPS */
+function is_https()
+{
+    if (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') {
+        return true;
+    }
+    if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
+        return true;
+    }
+    if (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443) {
+        return true;
+    }
+    return false;
+}
+
+/** 站点根地址（不含末尾 /） */
+function site_base()
+{
+    $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost';
+    return (is_https() ? 'https' : 'http') . '://' . $host . base_path();
+}
+
+/** 前台页面地址（根相对路径，任何目录下都能用） */
+function page_url($p, $params = array())
+{
+    $q = array('p' => $p);
+    foreach ($params as $k => $v) {
+        if ($v !== null && $v !== '') {
+            $q[$k] = $v;
+        }
+    }
+    return base_path() . '/index.php?' . http_build_query($q);
+}
+
+/** 管理后台页面地址（独立目录 JTSBuildAdmin） */
+function admin_url($p = 'admin', $params = array())
+{
+    $q = array('p' => $p);
+    foreach ($params as $k => $v) {
+        if ($v !== null && $v !== '') {
+            $q[$k] = $v;
+        }
+    }
+    return base_path() . '/JTSBuildAdmin/index.php?' . http_build_query($q);
+}
+
+/** 静态资源地址（带版本号便于刷新缓存） */
+function asset_url($path)
+{
+    return base_path() . '/assets/' . ltrim($path, '/') . '?v=' . JTS_WEB_VERSION;
+}
+
+function redirect_to($url)
+{
+    header('Location: ' . $url);
+    exit;
+}
+
+/** 安全响应头（页面与接口统一加上） */
+function send_security_headers()
+{
+    if (headers_sent()) {
+        return;
+    }
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: same-origin');
+    header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+    header('X-XSS-Protection: 0');
+}
 
 function default_settings()
 {
@@ -61,12 +161,28 @@ function default_settings()
         ),
         'worker_online_seconds' => 45,
         // GitHub Actions 自动唤醒（云端 Worker：见仓库 .github/workflows/worker.yml）
-        'gh_dispatch' => 0,            // 1=上传/确认任务后自动触发 GitHub Actions 工作流
-        'gh_repo' => '',               // 例如 fhgg4554/JTSBuild
-        'gh_workflow' => 'worker.yml', // 工作流文件名
-        'gh_ref' => 'main',            // 分支
-        'gh_token' => '',              // GitHub 令牌（需 Actions 读写权限）
+        'gh_dispatch' => 0,
+        'gh_repo' => '',
+        'gh_workflow' => 'worker.yml',
+        'gh_ref' => 'main',
+        'gh_token' => '',
         'gh_api_base' => 'https://api.github.com',
+        // 人机验证（Gregwar/Captcha）
+        'captcha_enabled' => 1,
+        // 邮箱验证注册（PHPMailer + SMTP）
+        'mail_enabled' => 1,
+        'smtp_host' => '',
+        'smtp_port' => 465,
+        'smtp_secure' => 'ssl',   // ssl / tls / none
+        'smtp_user' => '',
+        'smtp_pass' => '',
+        'smtp_from' => '',
+        'smtp_from_name' => '',
+        'smtp_timeout' => 12,
+        'mail_code_ttl' => 600,      // 验证码有效期（秒）
+        'mail_code_cooldown' => 60,  // 同一邮箱重发间隔（秒）
+        'login_max_fails' => 10,     // 15 分钟内失败次数上限
+        'login_captcha_after' => 3,  // 失败几次后登录需要人机验证
         'installed_at' => 0,
     );
 }
@@ -74,26 +190,25 @@ function default_settings()
 /** 读取设置（带进程内缓存） */
 function settings()
 {
-    if (isset($GLOBALS['__jts_settings'])) {
+    if (isset($GLOBALS['__jts_settings']) && is_array($GLOBALS['__jts_settings'])) {
         return $GLOBALS['__jts_settings'];
-    }
-    static $cache = null;
-    if ($cache !== null) {
-        return $cache;
     }
     $def = default_settings();
     $s = store_read('settings', array());
     if (!is_array($s) || empty($s['installed_at'])) {
         $s = array_merge($def, is_array($s) ? $s : array());
-        $s['worker_key'] = bin2hex(random_bytes(16));
+        if (empty($s['worker_key'])) {
+            $s['worker_key'] = bin2hex(random_bytes(16));
+        }
         $s['installed_at'] = time();
         $p = isset($s['price']) && is_array($s['price']) ? $s['price'] : array();
         $s['price'] = array_merge($def['price'], $p);
         store_write('settings', $s);
     }
+    $s += $def;
     $s['price'] = array_merge($def['price'], isset($s['price']) && is_array($s['price']) ? $s['price'] : array());
-    $cache = $s;
-    return $cache;
+    $GLOBALS['__jts_settings'] = $s;
+    return $s;
 }
 
 function setting($key, $default = null)
@@ -102,20 +217,7 @@ function setting($key, $default = null)
     return isset($s[$key]) ? $s[$key] : $default;
 }
 
-/** 清掉 settings 进程内缓存（保存设置后调用） */
-function settings_reload()
-{
-    // 利用 store_read 重新读：settings() 的静态缓存在同一请求内不会刷新，
-    // 所以保存设置后直接返回新数组并通过 $GLOBALS 传递
-    $def = default_settings();
-    $s = store_read('settings', array());
-    $s = array_merge($def, is_array($s) ? $s : array());
-    $s['price'] = array_merge($def['price'], isset($s['price']) && is_array($s['price']) ? $s['price'] : array());
-    $GLOBALS['__jts_settings'] = $s;
-    return $s;
-}
-
-/** 写设置 */
+/** 写设置（合并） */
 function save_settings($new)
 {
     $s = array_merge(settings(), $new);
@@ -123,6 +225,10 @@ function save_settings($new)
     $GLOBALS['__jts_settings'] = $s;
     return $s;
 }
+
+/* ------------------------------------------------------------------ */
+/* GitHub Actions 自动唤醒（云端 Worker）                                 */
+/* ------------------------------------------------------------------ */
 
 /** 最近一次 GitHub Actions 唤醒记录（data/dispatch.json） */
 function gh_dispatch_last()
@@ -137,7 +243,6 @@ function gh_dispatch_last()
 /**
  * 触发 GitHub Actions 工作流（workflow_dispatch）——平台「叫醒」云端 Worker。
  * 成功返回 true；未开启/未配置/网络失败返回 false（绝不抛错、不影响上传与确认流程）。
- * 失败原因写入 data/dispatch.json，管理后台「系统设置」可见。
  */
 function gh_dispatch($reason = '')
 {
@@ -196,7 +301,10 @@ function gh_dispatch($reason = '')
     return $rec['ok'];
 }
 
-/** 首次访问时确保管理员账号存在（admin / admin888，登录后请立刻改密码） */
+/* ------------------------------------------------------------------ */
+/* 安装与目录保护                                                        */
+/* ------------------------------------------------------------------ */
+
 function ensure_installed()
 {
     if (!store_exists('users')) {
@@ -206,10 +314,11 @@ function ensure_installed()
                     'id' => 1,
                     'username' => 'admin',
                     'email' => '',
-                    'pass' => password_hash('admin888', PASSWORD_DEFAULT),
+                    'pass' => password_hash(env('JTS_ADMIN_PASS', 'admin888'), PASSWORD_DEFAULT),
                     'role' => 'admin',
                     'points' => 0,
                     'status' => 'active',
+                    'email_verified' => 0,
                     'api_token' => bin2hex(random_bytes(16)),
                     'created_at' => time(),
                     'last_login' => 0,
@@ -218,18 +327,28 @@ function ensure_installed()
             return $users;
         });
     }
-    $dirs = array(data_dir(), data_dir() . '/files');
+    $dirs = array(data_dir(), data_dir() . '/files', data_dir() . '/previews');
     foreach ($dirs as $d) {
         if (!is_dir($d)) {
             @mkdir($d, 0775, true);
         }
     }
     if (!is_file(data_dir() . '/.htaccess')) {
-        @file_put_contents(data_dir() . '/.htaccess', "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
+        @file_put_contents(data_dir() . '/.htaccess', "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\nOptions -Indexes\n<IfModule mod_rewrite.c>\n    RewriteEngine On\n    RewriteRule ^ - [F,L]\n</IfModule>\n");
     }
     if (!is_file(data_dir() . '/index.html')) {
         @file_put_contents(data_dir() . '/index.html', '');
     }
+    if (!is_file(data_dir() . '/previews/.htaccess')) {
+        @file_put_contents(data_dir() . '/previews/.htaccess', "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
+    }
+}
+
+/** 读取环境变量（本地调试/测试用，不影响线上） */
+function env($key, $default = '')
+{
+    $v = getenv($key);
+    return ($v === false || $v === '') ? $default : $v;
 }
 
 /* ------------------------------------------------------------------ */
@@ -241,51 +360,9 @@ function h($s)
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
 }
 
-/** 当前请求是否 HTTPS */
-function is_https()
-{
-    if (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off') {
-        return true;
-    }
-    if (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https') {
-        return true;
-    }
-    if (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443) {
-        return true;
-    }
-    return false;
-}
-
-/** 站点根地址（不含末尾 /） */
-function site_base()
-{
-    $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'localhost';
-    $dir = str_replace('\\', '/', dirname(isset($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : '/index.php'));
-    $dir = rtrim($dir, '/');
-    return (is_https() ? 'https' : 'http') . '://' . $host . $dir;
-}
-
-/** 页面地址 index.php?p=xxx&... */
-function page_url($p, $params = array())
-{
-    $q = array('p' => $p);
-    foreach ($params as $k => $v) {
-        if ($v !== null && $v !== '') {
-            $q[$k] = $v;
-        }
-    }
-    return 'index.php?' . http_build_query($q);
-}
-
-function redirect_to($url)
-{
-    header('Location: ' . $url);
-    exit;
-}
-
 function flash($type, $msg)
 {
-    if (!isset($_SESSION['flash'])) {
+    if (!isset($_SESSION['flash']) || !is_array($_SESSION['flash'])) {
         $_SESSION['flash'] = array();
     }
     $_SESSION['flash'][] = array('type' => $type, 'msg' => $msg);
@@ -298,6 +375,8 @@ function take_flash()
     return $f;
 }
 
+/* ---- CSRF + 一次性表单令牌（防重复提交） ---- */
+
 function csrf_token()
 {
     if (empty($_SESSION['csrf'])) {
@@ -306,15 +385,63 @@ function csrf_token()
     return $_SESSION['csrf'];
 }
 
-function csrf_field()
+/** 一次性表单令牌：每个表单渲染时生成，提交一次即作废（防重复提交/重放） */
+function form_token()
 {
-    return '<input type="hidden" name="csrf" value="' . h(csrf_token()) . '">';
+    if (!isset($_SESSION['ft']) || !is_array($_SESSION['ft'])) {
+        $_SESSION['ft'] = array();
+    }
+    $now = time();
+    foreach ($_SESSION['ft'] as $k => $at) {
+        if ($now - (int)$at > 7200) {
+            unset($_SESSION['ft'][$k]);
+        }
+    }
+    while (count($_SESSION['ft']) >= 48) {
+        array_shift($_SESSION['ft']);
+    }
+    $t = bin2hex(random_bytes(12));
+    $_SESSION['ft'][$t] = $now;
+    return $t;
 }
 
+function form_token_check($t)
+{
+    if (!is_string($t) || $t === '' || empty($_SESSION['ft'][$t])) {
+        return false;
+    }
+    $at = (int)$_SESSION['ft'][$t];
+    unset($_SESSION['ft'][$t]);
+    return (time() - $at) <= 7200;
+}
+
+/** 表单隐藏字段：CSRF + 一次性令牌 */
+function csrf_field()
+{
+    return '<input type="hidden" name="csrf" value="' . h(csrf_token()) . '">'
+        . '<input type="hidden" name="_ft" value="' . h(form_token()) . '">';
+}
+
+/** 只校验 CSRF（不带一次性令牌的场合，如 GET 之外的管理操作） */
 function csrf_ok()
 {
     $t = isset($_POST['csrf']) ? $_POST['csrf'] : '';
     return is_string($t) && $t !== '' && isset($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $t);
+}
+
+/** POST 表单处理前置校验：CSRF + 一次性令牌。返回 true 可继续处理 */
+function post_form_guard($failUrl)
+{
+    if (!csrf_ok()) {
+        flash('err', '页面已过期或请求校验失败，请刷新后重试');
+        redirect_to($failUrl);
+    }
+    $ft = isset($_POST['_ft']) ? (string)$_POST['_ft'] : '';
+    if (!form_token_check($ft)) {
+        flash('warn', '请勿重复提交：该操作已处理，或页面停留过久已失效');
+        redirect_to($failUrl);
+    }
+    return true;
 }
 
 function post_val($k, $default = '')
@@ -322,9 +449,25 @@ function post_val($k, $default = '')
     return isset($_POST[$k]) ? trim((string)$_POST[$k]) : $default;
 }
 
+/** 取 POST 文本并限制长度（按字符数） */
+function post_text($k, $maxLen)
+{
+    $v = isset($_POST[$k]) ? trim((string)$_POST[$k]) : '';
+    $v = preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/', '', $v);
+    if (u_len($v) > $maxLen) {
+        $v = u_sub($v, 0, $maxLen);
+    }
+    return $v;
+}
+
 function get_val($k, $default = '')
 {
     return isset($_GET[$k]) ? trim((string)$_GET[$k]) : $default;
+}
+
+function client_ip()
+{
+    return isset($_SERVER['REMOTE_ADDR']) ? (string)$_SERVER['REMOTE_ADDR'] : '0.0.0.0';
 }
 
 /** 时间戳 → 本地时间字符串 */
@@ -339,10 +482,21 @@ function fmt_time($ts, $f = 'Y-m-d H:i')
 /** 字符数（兼容没有 mbstring 的环境） */
 function u_len($s)
 {
-    if (function_exists("mb_strlen")) {
-        return mb_strlen($s, "UTF-8");
+    if (function_exists('mb_strlen')) {
+        return mb_strlen($s, 'UTF-8');
     }
-    return (int)preg_match_all("/./us", $s);
+    return (int)preg_match_all('/./us', $s);
+}
+
+/** 截取字符（兼容没有 mbstring 的环境） */
+function u_sub($s, $start, $len)
+{
+    if (function_exists('mb_substr')) {
+        return mb_substr($s, $start, $len, 'UTF-8');
+    }
+    preg_match_all('/./us', $s, $m);
+    $all = $m[0];
+    return implode('', array_slice($all, $start, $len));
 }
 
 function fmt_size($bytes)
@@ -357,10 +511,99 @@ function fmt_size($bytes)
     return (int)$bytes . ' B';
 }
 
-/** 数字带千分位 */
 function fmt_num($n)
 {
     return number_format((float)$n);
+}
+
+/** 输出 JSON 并结束 */
+function json_out($arr, $code = 200)
+{
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
+    header('X-Content-Type-Options: nosniff');
+    echo json_encode($arr, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+/* ------------------------------------------------------------------ */
+/* 限流（data/throttle.json）                                            */
+/* ------------------------------------------------------------------ */
+
+/** 记录一次事件并判断是否超过上限：未超限返回 true 并记录；已达上限返回 false */
+function rate_hit($key, $max, $window)
+{
+    $allowed = false;
+    $now = time();
+    store_update('throttle', array(), function ($t) use ($key, $max, $window, $now, &$allowed) {
+        $list = isset($t[$key]) && is_array($t[$key]) ? $t[$key] : array();
+        $keep = array();
+        foreach ($list as $ts) {
+            if ($now - (int)$ts < $window) {
+                $keep[] = (int)$ts;
+            }
+        }
+        if (count($keep) >= $max) {
+            $allowed = false;
+        } else {
+            $keep[] = $now;
+            $allowed = true;
+        }
+        $t[$key] = $keep;
+        // 清理过期键，避免文件无限增长
+        if (count($t) > 400) {
+            foreach ($t as $k => $v) {
+                if (!is_array($v) || count($v) === 0 || $now - (int)end($v) > 86400) {
+                    unset($t[$k]);
+                }
+            }
+        }
+        return $t;
+    });
+    return $allowed;
+}
+
+/** 窗口内事件次数 */
+function throttle_count($key, $window)
+{
+    $all = store_read('throttle', array());
+    if (empty($all[$key]) || !is_array($all[$key])) {
+        return 0;
+    }
+    $now = time();
+    $n = 0;
+    foreach ($all[$key] as $ts) {
+        if ($now - (int)$ts < $window) {
+            $n++;
+        }
+    }
+    return $n;
+}
+
+function throttle_add_event($key, $window)
+{
+    $now = time();
+    store_update('throttle', array(), function ($t) use ($key, $window, $now) {
+        $list = isset($t[$key]) && is_array($t[$key]) ? $t[$key] : array();
+        $keep = array();
+        foreach ($list as $ts) {
+            if ($now - (int)$ts < $window) {
+                $keep[] = (int)$ts;
+            }
+        }
+        $keep[] = $now;
+        $t[$key] = $keep;
+        return $t;
+    });
+}
+
+function throttle_clear($key)
+{
+    store_update('throttle', array(), function ($t) use ($key) {
+        unset($t[$key]);
+        return $t;
+    });
 }
 
 /* ------------------------------------------------------------------ */
@@ -390,6 +633,21 @@ function find_user_by_name($username)
     return null;
 }
 
+/** 按邮箱查找用户（大小写不敏感） */
+function find_user_by_email($email)
+{
+    $email = strtolower(trim((string)$email));
+    if ($email === '') {
+        return null;
+    }
+    foreach (users_all() as $u) {
+        if (isset($u['email']) && $u['email'] !== '' && strtolower($u['email']) === $email) {
+            return $u;
+        }
+    }
+    return null;
+}
+
 /** 当前登录用户（实时从存储读，积分等字段总是最新） */
 function current_user()
 {
@@ -407,53 +665,45 @@ function current_user()
     return $cached;
 }
 
+/** 当前登录用户缓存刷新（资料更新后调用） */
+function current_user_refresh()
+{
+    // current_user 的 static 缓存只在同一请求内有效，下个请求自然重新读取
+    return current_user();
+}
+
 function is_admin()
 {
     $u = current_user();
     return $u && $u['role'] === 'admin';
 }
 
-function require_login()
+/** 登录错误次数 key（用户名 + IP） */
+function login_fail_key($name)
 {
-    if (!current_user()) {
-        flash('warn', '请先登录');
-        redirect_to(page_url('login'));
-    }
+    return 'lf:' . sha1(strtolower(trim((string)$name)) . '|' . client_ip());
 }
 
-function require_admin()
+function login_fail_count($name)
 {
-    require_login();
-    if (!is_admin()) {
-        http_response_code(403);
-        render_error('无权访问', '该页面仅管理员可见。');
-    }
+    return throttle_count(login_fail_key($name), 900);
 }
 
-/** 当前页面是否需要管理员权限 */
-function is_admin_page($p)
+function login_need_captcha($name)
 {
-    return strpos($p, 'admin') === 0;
+    $after = max(1, (int)setting('login_captcha_after', 3));
+    return login_fail_count($name) >= $after;
 }
 
 /* ------------------------------------------------------------------ */
 /* 积分与流水                                                           */
 /* ------------------------------------------------------------------ */
 
-/**
- * 调整用户积分并写流水（原子操作）
- *
- * @param int    $uid
- * @param int    $delta  正数加、负数减
- * @param string $type   redeem / deduct / refund / admin / register
- * @param string $note   备注
- * @param string $ref    关联单号（任务 id / 激活码）
- * @return array  array('ok'=>bool, 'balance'=>int, 'error'=>string)
- */
 function user_add_points($uid, $delta, $type, $note, $ref = '')
 {
     $delta = (int)$delta;
     $res = array('ok' => false, 'balance' => 0, 'error' => '');
+    $GLOBALS['__jts_pending_ledger'] = null;
     store_update('users', array(), function ($users) use ($uid, $delta, $type, $note, $ref, &$res) {
         $i = row_index($users, $uid);
         if ($i < 0) {
@@ -469,7 +719,6 @@ function user_add_points($uid, $delta, $type, $note, $ref = '')
         $users[$i]['points'] = $balance;
         $res['ok'] = true;
         $res['balance'] = $balance;
-        // 流水单独一张表，拿到锁后再追加，避免 users 锁里再嵌套锁
         $GLOBALS['__jts_pending_ledger'] = array(
             'user_id' => $uid,
             'type' => $type,
@@ -529,12 +778,6 @@ function price_config()
     return $s['price'];
 }
 
-/**
- * 按方块数计算积分：
- *   ≤ t1_max(5000)                → t1_points(1)
- *   ≤ t2_max(10000)               → t2_points(3)
- *   >  t2_max                     → t3_base(5) + ceil((blocks - t2_max) / step_blocks(10000)) * step_points(3)
- */
 function calc_points($blocks, $p = null)
 {
     if ($p === null) {
@@ -556,7 +799,6 @@ function calc_points($blocks, $p = null)
     return (int)$p['t3_base'] + $steps * (int)$p['step_points'];
 }
 
-/** 计费规则的一句话说明（给页面展示） */
 function price_rule_text($p = null)
 {
     if ($p === null) {
@@ -567,7 +809,6 @@ function price_rule_text($p = null)
         . '超过 ' . fmt_num($p['t2_max']) . ' 方块 ' . $p['t3_base'] . ' 积分，其后每 ' . fmt_num($p['step_blocks']) . ' 方块加 ' . $p['step_points'] . ' 积分（不足按一份计）。';
 }
 
-/** 计费明细（给任务确认页展示） */
 function price_breakdown($blocks, $p = null)
 {
     if ($p === null) {
@@ -593,7 +834,7 @@ function price_breakdown($blocks, $p = null)
 /* ------------------------------------------------------------------ */
 
 /**
- * 校验服务器标识：#8位数字（租赁服）或 @房间号/关键词（联机大厅）
+ * 校验服务器标识：租赁服 #8 位数字；联机大厅 @6 位数字房间号
  * @return array array('ok'=>bool, 'mode'=>'rental'|'lobby', 'code'=>string, 'error'=>string)
  */
 function validate_target($raw)
@@ -601,18 +842,26 @@ function validate_target($raw)
     $raw = trim((string)$raw);
     $out = array('ok' => false, 'mode' => 'rental', 'code' => '', 'error' => '');
     if ($raw === '') {
-        $out['error'] = '请填写服务器：租赁服写 #8位服号，联机大厅写 @房间号';
+        $out['error'] = '请填写服务器：租赁服写 #8位服号，联机大厅写 @6位房间号';
+        return $out;
+    }
+    if (u_len($raw) > 24) {
+        $out['error'] = '服务器标识过长，请检查输入';
         return $out;
     }
     $c0 = substr($raw, 0, 1);
     if ($c0 === '@') {
         $code = trim(substr($raw, 1));
         if ($code === '') {
-            $out['error'] = '联机大厅房间号为空（写法：@房间号）';
+            $out['error'] = '联机大厅房间号为空（写法：@123456）';
             return $out;
         }
         if (preg_match('/\s/', $code)) {
             $out['error'] = '联机大厅房间号不能包含空格';
+            return $out;
+        }
+        if (!preg_match('/^\d{6}$/', $code)) {
+            $out['error'] = '联机大厅房间号必须是 6 位数字（例如 @123456）';
             return $out;
         }
         $out['ok'] = true;
@@ -637,7 +886,7 @@ function validate_target($raw)
         $out['code'] = $raw;
         return $out;
     }
-    $out['error'] = '无法识别的服务器：租赁服写 #8位服号，联机大厅写 @房间号';
+    $out['error'] = '无法识别的服务器：租赁服写 #8位服号，联机大厅写 @6位房间号';
     return $out;
 }
 
@@ -653,14 +902,13 @@ function allowed_exts()
     $arr = array();
     foreach (explode(',', $s) as $e) {
         $e = trim($e);
-        if ($e !== '') {
+        if ($e !== '' && preg_match('/^[a-z0-9]{1,12}$/', $e)) {
             $arr[] = $e;
         }
     }
     return $arr;
 }
 
-/** 文件名的小写扩展名（.mcworld.zip 取 zip） */
 function file_ext($name)
 {
     $p = strrpos($name, '.');
@@ -670,7 +918,23 @@ function file_ext($name)
     return strtolower(substr($name, $p + 1));
 }
 
-/** 任务状态 → 显示文字与样式 */
+/** 坐标解析：整数且在合理范围（±30000000），非法返回 null */
+function parse_coord($raw, $default = 0)
+{
+    $raw = trim((string)$raw);
+    if ($raw === '') {
+        return (int)$default;
+    }
+    if (!preg_match('/^[+-]?\d{1,9}$/', $raw)) {
+        return null;
+    }
+    $v = (int)$raw;
+    if ($v < -30000000 || $v > 30000000) {
+        return null;
+    }
+    return $v;
+}
+
 function task_status_meta($status)
 {
     $map = array(
@@ -688,10 +952,330 @@ function task_status_meta($status)
 }
 
 /* ------------------------------------------------------------------ */
+/* 任务存储                                                             */
+/* ------------------------------------------------------------------ */
+
+function tasks_all()
+{
+    return store_read('tasks', array());
+}
+
+function find_task($id)
+{
+    $ts = tasks_all();
+    $i = row_index($ts, $id);
+    return $i >= 0 ? $ts[$i] : null;
+}
+
+/** 原子修改任务：$fn($t) 返回修改后的任务，返回 null 表示不改 */
+function update_task($id, $fn)
+{
+    $ok = false;
+    store_update('tasks', array(), function ($tasks) use ($id, $fn, &$ok) {
+        $i = row_index($tasks, $id);
+        if ($i < 0) {
+            return $tasks;
+        }
+        $t = call_user_func($fn, $tasks[$i]);
+        if ($t === null) {
+            return $tasks;
+        }
+        $tasks[$i] = $t;
+        $ok = true;
+        return $tasks;
+    });
+    return $ok;
+}
+
+function remove_task_file($task)
+{
+    if (empty($task['file'])) {
+        return;
+    }
+    $f = data_dir() . '/files/' . basename((string)$task['file']);
+    if (is_file($f)) {
+        @unlink($f);
+    }
+    preview_delete(isset($task['id']) ? $task['id'] : 0);
+}
+
+/* ------------------------------------------------------------------ */
+/* 建筑预览存储（data/previews/<任务id>.json）                           */
+/* ------------------------------------------------------------------ */
+
+function preview_path($id)
+{
+    return data_dir() . '/previews/' . (int)$id . '.json';
+}
+
+/**
+ * 校验并规范化 Worker 回传的预览数据；非法返回 null
+ * 结构：{w,l,h,s,p:[{n,c}],c:[..],y:[..]}（均为紧凑字段）
+ */
+function preview_normalize($raw)
+{
+    if (is_string($raw)) {
+        if (strlen($raw) > 600000) {
+            return null;
+        }
+        $raw = json_decode($raw, true);
+    }
+    if (!is_array($raw)) {
+        return null;
+    }
+    $w = isset($raw['w']) ? (int)$raw['w'] : 0;
+    $l = isset($raw['l']) ? (int)$raw['l'] : 0;
+    $h = isset($raw['h']) ? (int)$raw['h'] : 0;
+    $s = isset($raw['s']) ? (int)$raw['s'] : 1;
+    if ($w < 1 || $l < 1 || $w > 160 || $l > 160 || $w * $l > 20000) {
+        return null;
+    }
+    if ($h < 1) {
+        $h = 1;
+    }
+    if ($h > 4096) {
+        $h = 4096;
+    }
+    if ($s < 1) {
+        $s = 1;
+    }
+    $n = $w * $l;
+    if (!isset($raw['p']) || !is_array($raw['p']) || count($raw['p']) < 1 || count($raw['p']) > 80) {
+        return null;
+    }
+    if (!isset($raw['c']) || !is_array($raw['c']) || count($raw['c']) !== $n) {
+        return null;
+    }
+    $pal = array();
+    foreach ($raw['p'] as $p) {
+        if (!is_array($p)) {
+            return null;
+        }
+        $nm = isset($p['n']) ? (string)$p['n'] : 'unknown';
+        $nm = preg_replace('/[^\x20-\x7e]/', '', $nm);
+        $nm = substr($nm, 0, 60);
+        if ($nm === '') {
+            $nm = 'unknown';
+        }
+        $c = isset($p['c']) ? strtolower((string)$p['c']) : '';
+        if (!preg_match('/^#[0-9a-f]{6}$/', $c)) {
+            $c = '#8d9aa5';
+        }
+        $pal[] = array('n' => $nm, 'c' => $c);
+    }
+    $pn = count($pal);
+    $cells = array();
+    foreach ($raw['c'] as $c) {
+        $c = (int)$c;
+        if ($c < 0 || $c > $pn) {
+            $c = 0;
+        }
+        $cells[] = $c;
+    }
+    $heights = array();
+    $srcY = isset($raw['y']) && is_array($raw['y']) ? $raw['y'] : array();
+    for ($i = 0; $i < $n; $i++) {
+        $v = isset($srcY[$i]) ? (int)$srcY[$i] : 0;
+        if ($v < 0) {
+            $v = 0;
+        }
+        if ($v > 4096) {
+            $v = 4096;
+        }
+        $heights[] = $v;
+    }
+    // 统计顶层方块排行 + 高度范围
+    $counts = array_fill(0, $pn + 1, 0);
+    $y0 = 0;
+    $y1 = 0;
+    foreach ($cells as $i => $c) {
+        if ($c > 0) {
+            $counts[$c]++;
+            $yy = $heights[$i] - 1;
+            if ($y0 === 0 || $yy < $y0) {
+                $y0 = $yy;
+            }
+            if ($yy > $y1) {
+                $y1 = $yy;
+            }
+        }
+    }
+    $top = array();
+    $order = array();
+    for ($i = 1; $i <= $pn; $i++) {
+        if ($counts[$i] > 0) {
+            $order[] = array('i' => $i, 'k' => $counts[$i]);
+        }
+    }
+    usort($order, function ($a, $b) {
+        if ($a['k'] !== $b['k']) {
+            return $b['k'] - $a['k'];
+        }
+        return $a['i'] - $b['i'];
+    });
+    foreach (array_slice($order, 0, 6) as $o) {
+        $top[] = array('n' => $pal[$o['i'] - 1]['n'], 'c' => $pal[$o['i'] - 1]['c'], 'k' => $o['k']);
+    }
+    if (count($top) === 0) {
+        return null;
+    }
+    return array(
+        'v' => 1,
+        'w' => $w, 'l' => $l, 'h' => $h, 's' => $s,
+        'y0' => $y0, 'y1' => $y1,
+        'p' => $pal, 'c' => $cells, 'y' => $heights, 't' => $top,
+    );
+}
+
+function preview_save($id, $data)
+{
+    $id = (int)$id;
+    if ($id <= 0 || !is_array($data)) {
+        return false;
+    }
+    $dir = data_dir() . '/previews';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+        @file_put_contents($dir . '/.htaccess', "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
+    }
+    $f = preview_path($id);
+    $raw = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $tmp = $f . '.tmp.' . getmypid();
+    if (@file_put_contents($tmp, $raw, LOCK_EX) === false) {
+        return false;
+    }
+    if (!@rename($tmp, $f)) {
+        @unlink($tmp);
+        return false;
+    }
+    return true;
+}
+
+function preview_load($id)
+{
+    $f = preview_path($id);
+    if (!is_file($f)) {
+        return null;
+    }
+    $raw = @file_get_contents($f);
+    if ($raw === false) {
+        return null;
+    }
+    $d = json_decode($raw, true);
+    return is_array($d) ? $d : null;
+}
+
+function preview_delete($id)
+{
+    $f = preview_path($id);
+    if (is_file($f)) {
+        @unlink($f);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* 邮箱验证码（data/email_codes.json）                                    */
+/* ------------------------------------------------------------------ */
+
+function email_norm($e)
+{
+    return strtolower(trim((string)$e));
+}
+
+/**
+ * 生成并发送邮箱验证码。成功返回 true；失败返回 false 并写入 $error。
+ */
+function email_code_send($email, &$error)
+{
+    $email = email_norm($email);
+    $key = sha1($email);
+    $now = time();
+    $cooldown = max(10, (int)setting('mail_code_cooldown', 60));
+    $ttl = max(120, (int)setting('mail_code_ttl', 600));
+    $codes = store_read('email_codes', array());
+    if (!empty($codes[$key]['at']) && $now - (int)$codes[$key]['at'] < $cooldown) {
+        $wait = $cooldown - ($now - (int)$codes[$key]['at']);
+        $error = '发送过于频繁，请 ' . $wait . ' 秒后再试';
+        return false;
+    }
+    if (!rate_hit('mail:ip:' . client_ip(), 15, 3600)) {
+        $error = '该网络发送次数过多，请稍后再试';
+        return false;
+    }
+    if (!mail_configured()) {
+        $error = '邮件服务尚未配置，请联系管理员在后台「系统设置 → 邮件服务」填写 SMTP';
+        return false;
+    }
+    $code = (string)random_int(100000, 999999);
+    $siteName = (string)setting('site_name', 'JTS Build');
+    $html = mail_code_template($code, $ttl, $siteName);
+    $err = '';
+    if (!jts_send_mail($email, '', '【' . $siteName . '】邮箱验证码 ' . $code, $html, $err)) {
+        $error = '验证码邮件发送失败：' . $err;
+        return false;
+    }
+    store_update('email_codes', array(), function ($cs) use ($key, $code, $ttl, $now) {
+        foreach ($cs as $k => $v) {
+            if (!is_array($v) || (isset($v['exp']) && (int)$v['exp'] < $now - 86400)) {
+                unset($cs[$k]);
+            }
+        }
+        $cs[$key] = array('h' => hash('sha256', $code), 'at' => $now, 'exp' => $now + $ttl, 'tries' => 0);
+        return $cs;
+    });
+    return true;
+}
+
+/**
+ * 校验邮箱验证码（一次性，成功即作废；错 5 次作废）
+ */
+function email_code_check($email, $code, &$error)
+{
+    $email = email_norm($email);
+    $key = sha1($email);
+    $code = trim((string)$code);
+    $ok = false;
+    $now = time();
+    if ($email === '' || !preg_match('/^\d{6}$/', $code)) {
+        $error = '请输入 6 位数字邮箱验证码';
+        return false;
+    }
+    store_update('email_codes', array(), function ($cs) use ($key, $code, $now, &$ok, &$error) {
+        if (!isset($cs[$key]) || !is_array($cs[$key])) {
+            $error = '请先点击「发送验证码」获取邮箱验证码';
+            return $cs;
+        }
+        $rec = $cs[$key];
+        if ((int)$rec['exp'] < $now) {
+            unset($cs[$key]);
+            $error = '邮箱验证码已过期，请重新发送';
+            return $cs;
+        }
+        if ((int)$rec['tries'] >= 5) {
+            unset($cs[$key]);
+            $error = '验证码错误次数过多，请重新获取';
+            return $cs;
+        }
+        if (!hash_equals((string)$rec['h'], hash('sha256', $code))) {
+            $cs[$key]['tries'] = (int)$rec['tries'] + 1;
+            $left = 5 - (int)$cs[$key]['tries'];
+            $error = '邮箱验证码不正确' . ($left > 0 ? '（还可尝试 ' . $left . ' 次）' : '，请重新获取');
+            if ($left <= 0) {
+                unset($cs[$key]);
+            }
+            return $cs;
+        }
+        unset($cs[$key]);
+        $ok = true;
+        return $cs;
+    });
+    return $ok;
+}
+
+/* ------------------------------------------------------------------ */
 /* Worker / 机器人                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Worker 心跳（poll 时调用） */
 function workers_touch($name)
 {
     $name = $name !== '' ? substr($name, 0, 60) : 'worker';
@@ -701,7 +1285,6 @@ function workers_touch($name)
     });
 }
 
-/** Worker 最后在线时间；没有记录返回 0 */
 function workers_last_seen()
 {
     $ws = store_read('workers', array());
@@ -714,7 +1297,6 @@ function workers_last_seen()
     return $max;
 }
 
-/** 执行器（Worker）是否在线 */
 function worker_online()
 {
     $limit = (int)setting('worker_online_seconds', 45);
@@ -722,7 +1304,6 @@ function worker_online()
     return $last > 0 && (time() - $last) <= max(10, $limit);
 }
 
-/** 机器人当前显示状态：busy / idle / offline / disabled */
 function bot_state($bot)
 {
     if (isset($bot['status']) && $bot['status'] === 'disabled') {
@@ -745,14 +1326,12 @@ function bot_state_meta($state)
     return isset($map[$state]) ? $map[$state] : array($state, 'gray');
 }
 
-/** 机器人凭据方式显示名 */
 function bot_method_label($m)
 {
     $map = array('token' => 'user-token', 'cookie' => 'Cookie(sauth_json)', 'password' => '账号密码');
     return isset($map[$m]) ? $map[$m] : $m;
 }
 
-/** 取可用于选择/派发的机器人列表 */
 function bots_all()
 {
     return store_read('bots', array());
@@ -765,7 +1344,7 @@ function find_bot($id)
     return $i >= 0 ? $bots[$i] : null;
 }
 
-/** 给任务详情用的状态徽章 HTML */
+/** 状态徽章 HTML */
 function badge($label, $color)
 {
     return '<span class="badge badge-' . h($color) . '">' . h($label) . '</span>';
@@ -781,12 +1360,20 @@ function paginate($rows, $page, $perPage, $urlBase)
     $html = '';
     if ($pages > 1) {
         $html .= '<div class="pager">';
+        if ($page > 1) {
+            $html .= '<a class="pg" href="' . h($urlBase . '&page=' . ($page - 1)) . '">‹</a>';
+        }
         for ($i = 1; $i <= $pages; $i++) {
             if ($i === $page) {
                 $html .= '<span class="pg current">' . $i . '</span>';
-            } else {
+            } elseif ($i <= 2 || $i > $pages - 2 || abs($i - $page) <= 1) {
                 $html .= '<a class="pg" href="' . h($urlBase . '&page=' . $i) . '">' . $i . '</a>';
+            } elseif (abs($i - $page) === 2) {
+                $html .= '<span class="pg gap">…</span>';
             }
+        }
+        if ($page < $pages) {
+            $html .= '<a class="pg" href="' . h($urlBase . '&page=' . ($page + 1)) . '">›</a>';
         }
         $html .= '</div>';
     }
@@ -817,6 +1404,7 @@ function render_error($title, $message)
 {
     http_response_code(200);
     $GLOBALS['pageTitle'] = $title;
+    $messageOut = $message;
     require JTS_ROOT . '/views/error.php';
     exit;
 }
